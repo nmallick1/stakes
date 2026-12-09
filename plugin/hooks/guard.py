@@ -120,13 +120,15 @@ def _evaluator_run(call: dict, active: list[dict]) -> tuple[dict | None, str | N
 
     The caller's (or its parent's) session names the run. Unbound, the only run waiting for a verdict
     is assumed. Zero or several candidates grant nothing, so an evaluator can never act on another run.
+    A paused run is never evaluated; it must be resumed first.
     """
-    waiting = [r for r in active if r.get("pending")]
+    waiting = [r for r in active if r.get("pending") and r["status"] == "in_progress"]
     candidates = _bound_runs(call, waiting) if _bound_runs(call, active) else waiting
     if len(candidates) == 1:
         return candidates[0], None
     if not candidates:
-        return None, "stakes: no stakes attempt is waiting for this evaluator; run attempt-done first."
+        return None, ("stakes: no in-progress stakes attempt is waiting for this evaluator; run attempt-done "
+                      "first, or resume the paused run.")
     ids = ", ".join(sorted(r["id"] for r in candidates))
     return None, (f"stakes: runs {ids} are all waiting for a verdict, so this evaluator cannot be tied to one. "
                   "Score or pause the others, then evaluate one run at a time.")

@@ -14,7 +14,9 @@ starts. `scripts/stakes_run.py` is the one CLI the skill calls; `state`, `runs`,
 evaluator, a role-parameterised reviewer and the standards author. `plugin/hooks/guard.py` is the
 PreToolUse guard. State lives in `~/.stakes` (or `STAKES_HOME`), shared by every tool.
 
-**Verified in Copilot CLI 1.0.121** (with `--plugin-dir`, then from the marketplace):
+**Verified in Copilot CLI 1.0.121** (with `--plugin-dir`, and installed with `copilot plugin
+marketplace add nmallick1/stakes` + `copilot plugin install stakes@stakes`: `/stakes list all` ran
+the installed skill and the installed guard denied `git push` during a run):
 
 - `disable-model-invocation: true` hides a plugin skill entirely, including from `/stakes`. The skill
   therefore omits it and its description restricts it to explicit `/stakes` use.

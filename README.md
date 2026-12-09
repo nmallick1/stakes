@@ -71,7 +71,7 @@ has been tested.
 
 | Tool | v0.1 state |
 |---|---|
-| Copilot CLI (1.0.121+) | Verified: plugin loads, `/stakes` runs the skill, the guard blocks `git push` during a run and confines the evaluator to its packet |
+| Copilot CLI (1.0.121+) | Verified: installs from this repo's marketplace, `/stakes` runs the skill, the guard blocks `git push` during a run and confines the evaluator to its packet |
 | Claude Code | Same plugin and hook format; not yet tested |
 | VS Code, Codex CLI, Cursor, Gemini CLI, OpenCode | Not yet: generated adapters come later, one tool at a time |
 

@@ -334,7 +334,12 @@ class AttemptLoopTest(PluginTest):
         script.write_text("import subprocess, sys\n"
                           "subprocess.Popen([sys.executable, '-c', 'import pathlib, sys, time; time.sleep(3); "
                           "pathlib.Path(sys.argv[1]).write_text(\"alive\")', sys.argv[1]])\n")
-        proctree.run(f'"{sys.executable}" "{script}" "{marker}"', str(self.tmp), dict(os.environ), timeout=1)
+        patch = contextlib.nullcontext()
+        if os.name == "nt":  # a slow job assignment must not let the shell start a child outside the job
+            contain = proctree._contain
+            patch = unittest.mock.patch.object(proctree, "_contain", lambda p: (time.sleep(1), contain(p))[1])
+        with patch:
+            proctree.run(f'"{sys.executable}" "{script}" "{marker}"', str(self.tmp), dict(os.environ), timeout=1)
         time.sleep(4)
         self.assertFalse(marker.exists())
 
@@ -416,6 +421,9 @@ class GuardTest(PluginTest):
         state.update_run(third["id"], lambda r: r.update(pending=1))
         self.assertIsNotNone(evaluator("create", "verdict.json", cwd=packet))
         third_verdict = state.run_dir(third["id"]) / "packets" / "attempt-1" / "verdict.json"
+        self.assertIsNotNone(evaluator("create", str(third_verdict)))
+        runs.pause(third["id"], "waiting on the user", None)  # a paused run is never evaluated
+        self.assertIsNone(evaluator("create", "verdict.json", cwd=packet))
         self.assertIsNotNone(evaluator("create", str(third_verdict)))
 
     def test_unbound_run_still_guards_its_checkout_and_the_cli_binds_the_session(self):
