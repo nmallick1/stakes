@@ -1,0 +1,16 @@
+[project]
+name = "stakes"
+version = "0.1.0"
+description = "A quality-maximizing agent on a Performance Improvement Plan, with reward-based learning and a specialist review team."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+benchmark = ["microsoft-copilot-sdk", "swebench", "bandit"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["stakes", "stakes.checks"]

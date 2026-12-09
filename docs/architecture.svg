@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1120" width="1600" height="1120" role="img" aria-labelledby="title description" font-family="Segoe UI, Arial, sans-serif">
+  <title id="title">Stakes: human-controlled, quality-first work loop</title>
+  <desc id="description">A user starts a Stakes task in Copilot. The plugin creates a worktree and run record, generates and locks a code-first rubric, plans and reviews the work, then builds cumulatively through up to three attempts. A deterministic evaluator decides when to stop. The human receives local work and reviews or publishes it.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#455a64"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#2e7d32"/>
+    </marker>
+    <marker id="arrowOrange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#ef6c00"/>
+    </marker>
+    <style>
+      .title { font-size: 32px; font-weight: 700; fill: #263238; }
+      .subtitle { font-size: 17px; fill: #546e7a; }
+      .head { font-size: 19px; font-weight: 700; fill: #263238; }
+      .body { font-size: 15px; fill: #37474f; }
+      .small { font-size: 13px; fill: #546e7a; }
+      .tiny { font-size: 11.5px; fill: #546e7a; }
+      .pill { font-size: 13px; font-weight: 600; fill: #37474f; }
+      .box { fill: #ffffff; stroke: #b0bec5; stroke-width: 1.5; }
+      .flow { fill: none; stroke: #455a64; stroke-width: 2.4; marker-end: url(#arrow); }
+      .dashed { fill: none; stroke: #78909c; stroke-width: 1.8; stroke-dasharray: 6 5; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1120" fill="#f7f9fb"/>
+  <text x="45" y="52" class="title">STAKES | Your work, improved and reviewed before handoff</text>
+  <text x="45" y="82" class="subtitle">A fresh run for each new task. Up to 3 cumulative attempts per run; stop early when the rubric is satisfied.</text>
+  <rect x="1335" y="35" width="220" height="34" rx="17" fill="#fff3e0" stroke="#ef6c00"/>
+  <text x="1445" y="57" text-anchor="middle" class="pill" fill="#e65100">PLANNED DESIGN</text>
+
+  <!-- User entry -->
+  <rect x="45" y="130" width="250" height="235" rx="18" fill="#e3f2fd" stroke="#1e88e5" stroke-width="2"/>
+  <text x="170" y="168" text-anchor="middle" class="head">You</text>
+  <text x="170" y="198" text-anchor="middle" class="body">Open your AI tool in your repo</text>
+  <text x="70" y="235" class="small">Coding task</text>
+  <rect x="65" y="246" width="210" height="35" rx="8" fill="#ffffff" stroke="#90caf9"/>
+  <text x="78" y="269" class="small">/stakes "Add retry logic"</text>
+  <text x="70" y="307" class="small">Proposal or other work</text>
+  <rect x="65" y="318" width="210" height="35" rx="8" fill="#ffffff" stroke="#90caf9"/>
+  <text x="78" y="341" class="small">/stakes "Propose offline mode"</text>
+
+  <!-- Main plugin container -->
+  <rect x="325" y="115" width="850" height="620" rx="22" fill="#fffdf5" stroke="#f9a825" stroke-width="2.5"/>
+  <text x="350" y="151" class="head">Your AI tool + stakes plugin</text>
+  <text x="640" y="151" class="small">Copilot CLI · Claude Code · VS Code · Codex · Cursor · Gemini · OpenCode</text>
+
+  <!-- Intake / run setup -->
+  <rect x="350" y="175" width="800" height="82" rx="12" fill="#ffffff" stroke="#cfd8dc" stroke-width="1.5"/>
+  <circle cx="376" cy="204" r="15" fill="#1565c0"/>
+  <text x="376" y="210" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">1</text>
+  <text x="402" y="205" class="head">Restate the requirement first</text>
+  <text x="402" y="229" class="body">Your notes become clear bullets: every ask + testable acceptance criteria + quality bar. You confirm.</text>
+  <text x="402" y="249" class="small">Then: run ID + local worktree created; private memory loaded.</text>
+
+  <!-- Plan sequence -->
+  <rect x="350" y="280" width="370" height="132" rx="12" class="box"/>
+  <circle cx="376" cy="309" r="15" fill="#5e35b1"/>
+  <text x="376" y="315" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">2</text>
+  <text x="402" y="310" class="head">Plan before work</text>
+  <text x="372" y="341" class="body">Principal developer plans every confirmed</text>
+  <text x="372" y="362" class="body">criterion as logical PRs; quality over speed.</text>
+  <text x="372" y="390" class="small">Plan and decision journal are saved.</text>
+
+  <rect x="760" y="280" width="390" height="132" rx="12" class="box"/>
+  <circle cx="786" cy="309" r="15" fill="#7b1fa2"/>
+  <text x="786" y="315" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">3</text>
+  <text x="812" y="310" class="head">Review the whole plan</text>
+  <text x="782" y="341" class="body">Consistency, security, blind spots,</text>
+  <text x="782" y="362" class="body">feasibility and big-picture trade-offs.</text>
+  <text x="782" y="390" class="small">Plan changes get reviewed again.</text>
+
+  <!-- Attempt loop frame -->
+  <rect x="350" y="432" width="800" height="276" rx="18" fill="#f4fbf7" stroke="#43a047" stroke-width="2"/>
+  <text x="372" y="462" class="head">4 | Cumulative attempt loop (maximum 3)</text>
+  <rect x="882" y="443" width="242" height="28" rx="14" fill="#e8f5e9" stroke="#81c784"/>
+  <text x="1003" y="462" text-anchor="middle" class="pill">same worktree + branch</text>
+
+  <rect x="375" y="483" width="330" height="120" rx="12" fill="#ffffff" stroke="#80cbc4" stroke-width="1.5"/>
+  <text x="395" y="512" class="head">Build and review</text>
+  <text x="395" y="539" class="body">Work accumulates PR by PR.</text>
+  <text x="395" y="560" class="body">Specialists review each deliverable.</text>
+  <text x="395" y="584" class="small">Retry continues from prior work + feedback.</text>
+
+  <path d="M705 543 L742 543" class="flow"/>
+
+  <rect x="750" y="483" width="374" height="120" rx="12" fill="#ffffff" stroke="#64b5f6" stroke-width="1.5"/>
+  <text x="772" y="512" class="head">Independent evaluation</text>
+  <text x="772" y="539" class="body">Code checks score what can be measured.</text>
+  <text x="772" y="560" class="body">A separate AI judge covers the remainder.</text>
+  <text x="772" y="584" class="small">Evaluator gets the work packet, never the journal.</text>
+
+  <rect x="375" y="620" width="330" height="63" rx="10" fill="#fff8e1" stroke="#ffb74d"/>
+  <text x="393" y="645" class="body" font-weight="700">Tool / platform failure?</text>
+  <text x="393" y="666" class="small">Pause and resume; it does not spend an attempt.</text>
+
+  <rect x="750" y="620" width="374" height="63" rx="10" fill="#ffffff" stroke="#90a4ae"/>
+  <text x="770" y="645" class="body" font-weight="700">score.py decides, not the doer</text>
+  <text x="770" y="666" class="small">Pass: stop | instant fail: stop | else: next attempt, max 3</text>
+
+  <!-- Loop feedback -->
+  <path d="M760 652 C725 652 725 694 540 694 L540 610" fill="none" stroke="#ef6c00" stroke-width="2.2" marker-end="url(#arrowOrange)"/>
+  <text x="548" y="704" class="tiny" fill="#e65100">feedback + best attempt continue forward; worse attempt rolls back to best tag</text>
+
+  <!-- Flow into and out of plugin -->
+  <path d="M295 247 L345 217" class="flow"/>
+  <path d="M750 257 L750 276" class="flow"/>
+  <path d="M535 412 L535 428" class="flow"/>
+  <path d="M1150 652 L1195 652" class="flow"/>
+
+  <!-- Dynamic rubric panel -->
+  <rect x="1210" y="115" width="345" height="420" rx="18" fill="#f3e5f5" stroke="#8e24aa" stroke-width="2"/>
+  <text x="1235" y="153" class="head">Code-first rubric</text>
+  <text x="1235" y="181" class="small">If none exists, standards author creates one.</text>
+  <text x="1235" y="202" class="small">Cited sources; reviewed; first-use approval.</text>
+  <line x1="1235" y1="218" x2="1530" y2="218" stroke="#ce93d8"/>
+  <text x="1235" y="247" class="body" font-weight="700">Measurement levels</text>
+  <text x="1235" y="273" class="small">A. Code checks</text>
+  <text x="1235" y="296" class="small">B. Extract facts, then code scores them</text>
+  <text x="1235" y="319" class="small">C. Judge findings require code proof</text>
+  <text x="1235" y="342" class="small">D. Pure judgment (reason required)</text>
+  <rect x="1235" y="365" width="294" height="62" rx="9" fill="#ffffff" stroke="#ce93d8"/>
+  <text x="1250" y="390" class="small">Minimum code-scored weight:</text>
+  <text x="1250" y="414" class="body" font-weight="700">~60% code | ~40% proposals*</text>
+  <text x="1235" y="455" class="small">Rubric is locked for all attempts.</text>
+  <text x="1235" y="479" class="small">Verdict shows code and judge scores.</text>
+  <text x="1235" y="508" class="tiny">*Initial targets; to be calibrated.</text>
+  <path d="M1210 323 L1177 323" class="dashed"/>
+
+  <!-- Human handoff -->
+  <rect x="1210" y="565" width="345" height="170" rx="18" fill="#e8f5e9" stroke="#43a047" stroke-width="2"/>
+  <text x="1235" y="600" class="head">5 | Back to you</text>
+  <text x="1235" y="628" class="body">Local branch + review report</text>
+  <text x="1235" y="650" class="small">PR descriptions, scorecard, risks, metrics</text>
+  <text x="1235" y="677" class="body" font-weight="700">You review, push and open PRs.</text>
+  <text x="1235" y="704" class="small">Stakes never publishes or merges.</text>
+
+  <!-- Run registry -->
+  <rect x="45" y="780" width="335" height="205" rx="16" fill="#e3f2fd" stroke="#1e88e5" stroke-width="2"/>
+  <text x="68" y="818" class="head">Run registry</text>
+  <text x="68" y="849" class="body">/stakes list</text>
+  <text x="180" y="849" class="small">current repo, newest first</text>
+  <text x="68" y="876" class="body">/stakes list all</text>
+  <text x="180" y="876" class="small">grouped by repo, newest first</text>
+  <text x="68" y="903" class="body">/stakes resume &lt;id&gt;</text>
+  <text x="68" y="933" class="small">Paused runs resume at last completed step.</text>
+  <text x="68" y="958" class="small">All session IDs shown, latest first.</text>
+
+  <!-- Memory -->
+  <rect x="405" y="780" width="340" height="205" rx="16" fill="#efebe9" stroke="#6d4c41" stroke-width="2"/>
+  <text x="430" y="818" class="head">Private memory</text>
+  <text x="430" y="849" class="body">Markdown, progressive disclosure</text>
+  <text x="430" y="878" class="small">General lessons + project facts by Git remote</text>
+  <text x="430" y="907" class="small">Evaluator misses become lessons.</text>
+  <text x="430" y="936" class="small">Your /stakes-feedback is stored too.</text>
+  <path d="M575 780 L575 746" class="dashed"/>
+
+  <!-- Human result / metrics -->
+  <rect x="770" y="780" width="785" height="205" rx="16" fill="#ffffff" stroke="#78909c" stroke-width="2"/>
+  <text x="798" y="818" class="head">Run result and your control</text>
+  <rect x="798" y="840" width="205" height="42" rx="9" fill="#e8f5e9" stroke="#81c784"/>
+  <text x="900" y="867" text-anchor="middle" class="pill">RETAINED: stop early</text>
+  <rect x="1018" y="840" width="205" height="42" rx="9" fill="#fff3e0" stroke="#ffb74d"/>
+  <text x="1120" y="867" text-anchor="middle" class="pill">PAUSED: resume later</text>
+  <rect x="1238" y="840" width="285" height="42" rx="9" fill="#ffebee" stroke="#ef9a9a"/>
+  <text x="1380" y="867" text-anchor="middle" class="pill">FIRED: 3 attempts or instant fail</text>
+  <text x="798" y="917" class="body">Review the diff, reports and risks. Only you decide whether to publish.</text>
+  <text x="798" y="950" class="small">Outcome rate, elapsed time and attempts; token usage when CLI capture is enabled.</text>
+
+  <!-- Data flow links to registry and handoff -->
+  <path d="M1120 711 C1120 750 1000 750 1000 776" class="flow"/>
+  <path d="M170 365 L170 746" class="dashed"/>
+  <path d="M295 300 C310 300 310 280 345 280" class="dashed"/>
+
+  <!-- Safety notice -->
+  <rect x="45" y="1010" width="1510" height="78" rx="14" fill="#eceff1" stroke="#90a4ae" stroke-width="1.5"/>
+  <text x="70" y="1040" class="body" font-weight="700">Safety boundary</text>
+  <text x="205" y="1040" class="body">No Docker. Worktree protects your checkout, but is not a sandbox.</text>
+  <text x="70" y="1067" class="small">Project code/tests run on your machine only with your approval. Hooks and tool restrictions are capability-tested before being trusted.</text>
+</svg>
