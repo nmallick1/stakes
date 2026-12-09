@@ -60,7 +60,11 @@ Docker. Attempts use one continuous session, with files on disk as the durable s
    comparison, and save the score/metrics outputs. Do not
    remove the harness while it is still needed for those results.
 2. **Plugin skeleton and capability spike.** Add a local-installable `stakes` plugin with a minimal
-   skill, custom agent, and hook. Verify discovery, the actual plugin/subagent invocation model,
+   skill, custom agent, and hook. The repository is also its own plugin marketplace
+   (`.claude-plugin/marketplace.json`), so users install with `marketplace add nmallick1/stakes` then
+   `install stakes@stakes` in Copilot CLI and Claude Code (direct repo installs are deprecated in
+   Copilot CLI); development uses `--plugin-dir`. End users never run Python commands directly.
+   Verify discovery, the actual plugin/subagent invocation model,
    hook event fields, and whether a role-specific hook can reliably restrict evaluator reads. Decide
    the supported minimum CLI version from this check. Do not claim isolation that the CLI does not
    provide. Run the same spike in each target tool and produce the support table (capability level,

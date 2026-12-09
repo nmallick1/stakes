@@ -11,6 +11,31 @@ Works for coding tasks and for non-code work such as feature proposals.
 
 ![How stakes works](docs/architecture.svg)
 
+## Install and use (planned — the plugin is not built yet)
+
+Install once, then use it from inside your AI tool in any Git repository:
+
+```
+# Copilot CLI
+copilot plugin marketplace add nmallick1/stakes
+copilot plugin install stakes@stakes
+
+# Claude Code
+/plugin marketplace add nmallick1/stakes
+/plugin install stakes@stakes
+```
+
+```
+/stakes add retry with backoff to the upload client, it keeps failing on flaky wifi, also log it
+/stakes propose an offline mode for the mobile app
+/stakes list            # runs in this repo         /stakes list all   # runs in all repos
+/stakes resume <id>     # continue a paused run
+/stakes-feedback <id> … # your review, remembered above the evaluator's
+```
+
+VS Code, Codex, Cursor, Gemini CLI and OpenCode get generated install steps as each is verified
+(see [Supported tools](#supported-tools-planned)). No Python commands are needed to use stakes.
+
 ## How a run works
 
 1. **Restate the requirement.** Your notes become a clear brief: everything you asked for as numbered,
@@ -47,17 +72,18 @@ your OK.
 | Plugin implementation | Not started |
 | Python prototype | Working, 84 tests, benchmarked on SWE-bench: [docs/prototype.md](docs/prototype.md) |
 
-### Try the prototype
+### The prototype (reference only)
 
-Requires Python 3.10+; no dependencies for the demo and tests.
+The `stakes/` Python package is the original prototype the plugin is built from. It is kept for
+benchmarking and will be retired once the plugin replaces it; it is **not** how you use stakes.
+Python 3.10+, no dependencies for the demo and tests:
 
 ```
 python -m stakes                        # demo: simulated challenges with memory, then real code checks
 python -m unittest discover -s tests    # tests
 ```
 
-Running it on a real project (`python -m stakes.solve`) and the SWE-bench harness are described in
-[docs/prototype.md](docs/prototype.md).
+Its command-line runner and the SWE-bench harness are described in [docs/prototype.md](docs/prototype.md).
 
 ## Safety
 
