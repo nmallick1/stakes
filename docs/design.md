@@ -1,7 +1,67 @@
 # stakes design
 
-Status: design agreed, implementation not started. The current Python prototype is documented in
-[prototype.md](prototype.md); the planned flow is drawn in [architecture.svg](architecture.svg).
+Status: v0.1 implemented in `plugin/` for Copilot CLI (verified) and Claude Code (same format,
+untested). See [v0.1 implementation](#v01-implementation) for what was built, verified findings and
+deviations from the plan below. The Python prototype is documented in [prototype.md](prototype.md);
+the flow is drawn in [architecture.svg](architecture.svg).
+
+## v0.1 implementation
+
+**Layout.** `plugin/skills/stakes/SKILL.md` is the entry point and loop, run by the main session
+(there is no separate principal agent). `reference/*.md` hold step detail, read only when that step
+starts. `scripts/stakes_run.py` is the one CLI the skill calls; `state`, `runs`, `brief`, `rubric`,
+`scoring` and `memory` modules hold every rule that decides an outcome. `plugin/agents/` has the
+evaluator, a role-parameterised reviewer and the standards author. `plugin/hooks/guard.py` is the
+PreToolUse guard. State lives in `~/.stakes` (or `STAKES_HOME`), shared by every tool.
+
+**Verified in Copilot CLI 1.0.121** (with `--plugin-dir`, then from the marketplace):
+
+- `disable-model-invocation: true` hides a plugin skill entirely, including from `/stakes`. The skill
+  therefore omits it and its description restricts it to explicit `/stakes` use.
+- Copilot runs Claude-format plugin hooks and sends Claude-shaped payloads (`session_id`,
+  `tool_name: "Bash"` even for PowerShell, `tool_input`), honours the `windows` command override
+  and shows the deny reason to the model.
+- Subagent tool calls carry `agent_type: "stakes:evaluator"`, their own `session_id` and the
+  parent's `parent_agent_id`. The guard binds subagents to the parent's run and confines the
+  evaluator: replaying a captured evaluator `Read` payload, the packet is allowed while the private
+  journal and memory are denied. The model also declined those reads on its own.
+- PowerShell's `[Text.Encoding]::UTF8` adds a BOM to piped stdin; the hook wrapper uses a BOM-less
+  encoding and `guard.py` reads `utf-8-sig`.
+
+**Deviations from the plan.**
+
+- The guard hook binds sessions to runs: whenever a session runs `stakes_run.py ... --run <id>`,
+  the hook records its `session_id` on the run. The CLI also reads the tool's session environment
+  variable (verified: Copilot sets `COPILOT_AGENT_SESSION_ID`), but the hook payload is the one
+  source every hook-capable tool shares. An in-progress run additionally guards its original
+  checkout against publishing.
+- Evidence is bound to the snapshot: the packet's `meta.json` records the attempt commit, checks and
+  scoring refuse a worktree that differs from it, the worktree is restored after every check, and a
+  check that changes tracked files fails.
+- The evaluator is tied to exactly one run: the one bound to its (or its parent's) session that is
+  waiting for a verdict, or the only waiting run if unbound. Every path it uses, including a search's
+  implicit working directory, must be inside that attempt's packet or the run's worktree; ambiguity
+  grants nothing.
+- Attempts are ranked by (retained, reward, less open serious-finding severity), ties to the newer
+  attempt, so a fix that clears a finding is kept when rewards tie.
+- Locks are OS file locks (`msvcrt`/`fcntl`) released on process death; a per-run operation lock
+  serialises snapshot, checks, scoring, brief confirmation and rubric locking. Check timeouts kill
+  the whole process tree (a Windows job object, a POSIX process group), including children whose
+  parent already exited.
+- Saved general rubrics keep standards, anchors and levels but not `check` commands; each
+  repository writes its own.
+- Level B checks are ordinary code checks over structured facts the deliverable itself carries; a
+  separate LLM fact-extraction step was not needed.
+- A brief change after attempts start requires a new run, rather than mid-run re-confirmation.
+- `/stakes feedback` is a route in the one skill rather than a separate `/stakes-feedback` skill.
+- Retain thresholds reuse the prototype's (overall ≥ 0.75, every criterion ≥ 0.3, no gate failed,
+  no open finding above severity 2; unproven findings of severity ≥ 4 count as 2).
+- Adapter generation, capability detection per tool, usage capture and the cross-vendor evaluator
+  are not in v0.1.
+
+**Known limits.** The guard is text matching, not a sandbox. Check commands run on the host after the
+user approves the rubric. The doer could weaken tests that checks call; the evaluator is told to look
+for this. In Claude Code the evaluator is the same vendor.
 
 ## Goal and agreed decisions
 

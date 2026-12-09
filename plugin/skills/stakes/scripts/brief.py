@@ -1,0 +1,121 @@
+"""Requirements brief: the structural checks code can make, and confirmation by hash.
+
+Format (Markdown):
+    ## Requirements           - R-1: <one ask from the raw input> -> AC-1, AC-2
+    ## Acceptance criteria    - AC-1: <condition>. Verify: <how it is tested or checked>
+                              - AC-4 (added): <what a senior engineer would add>. Verify: <...>
+    ## Open questions         - (blocking) <question>   ...answered with:  Answer: <answer>
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from pathlib import Path
+
+import state
+
+SECTIONS = ("Goal", "Users", "Deliverable", "Requirements", "Acceptance criteria", "Quality bar",
+            "Constraints", "Assumptions", "Open questions")
+# Words that hide an untestable condition unless the criterion also gives a number.
+VAGUE = ("fast", "quick", "robust", "scalable", "user-friendly", "intuitive", "seamless", "easy",
+         "efficient", "performant", "reliable", "secure", "clean", "simple", "good", "nice",
+         "appropriate", "reasonable", "properly", "as needed", "etc")
+REQ = re.compile(r"^\s*[-*]\s*R-(\d+)\s*:\s*(.+?)\s*->\s*(.*)$")
+AC = re.compile(r"^\s*[-*]\s*AC-(\d+)(\s*\(added\))?\s*:\s*(.+)$", re.I)
+
+
+def sections(text: str) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    current = None
+    for line in text.splitlines():
+        heading = re.match(r"^##\s+(.+?)\s*$", line)
+        if heading:
+            current = heading.group(1).strip().lower()
+            found[current] = []
+        elif current is not None:
+            found[current].append(line)
+    return found
+
+
+def acceptance_ids(text: str) -> list[str]:
+    return [f"AC-{m.group(1)}" for line in sections(text).get("acceptance criteria", [])
+            if (m := AC.match(line))]
+
+
+def check(text: str) -> list[str]:
+    errors: list[str] = []
+    parts = sections(text)
+    for name in SECTIONS:
+        if name.lower() not in parts:
+            errors.append(f"missing section: ## {name}")
+        elif not any(line.strip() for line in parts[name.lower()]):
+            errors.append(f"empty section: ## {name}")
+
+    acs: dict[str, str] = {}
+    for line in parts.get("acceptance criteria", []):
+        if not line.strip():
+            continue
+        m = AC.match(line)
+        if not m:
+            errors.append(f"acceptance criterion not in '- AC-n: ... Verify: ...' form: {line.strip()}")
+            continue
+        ac_id, body = f"AC-{m.group(1)}", m.group(3)
+        if ac_id in acs:
+            errors.append(f"duplicate {ac_id}")
+        acs[ac_id] = body
+        condition, sep, verify = body.partition("Verify:")
+        if not sep or not verify.strip():
+            errors.append(f"{ac_id} has no 'Verify:' saying how it is checked")
+        vague = [w for w in VAGUE if re.search(rf"\b{re.escape(w)}\b", condition, re.I)]
+        if vague and not re.search(r"\d", condition):
+            errors.append(f"{ac_id} uses vague terms without a measurable number: {', '.join(vague)}")
+    if not acs:
+        errors.append("no acceptance criteria")
+
+    reqs = 0
+    for line in parts.get("requirements", []):
+        if not line.strip():
+            continue
+        m = REQ.match(line)
+        if not m:
+            errors.append(f"requirement not in '- R-n: <ask> -> AC-x, AC-y' form: {line.strip()}")
+            continue
+        reqs += 1
+        targets = re.findall(r"AC-\d+", m.group(3))
+        if not targets:
+            errors.append(f"R-{m.group(1)} maps to no acceptance criterion; nothing asked for may be dropped")
+        errors += [f"R-{m.group(1)} maps to unknown {t}" for t in targets if t not in acs]
+    if not reqs:
+        errors.append("no requirements: every ask in the raw input must be listed as R-n")
+
+    for line in parts.get("open questions", []):
+        if "(blocking)" in line.lower() and "answer:" not in line.lower():
+            errors.append(f"unanswered blocking question: {line.strip()}")
+    return errors
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+
+
+def brief_path(run_id: str) -> Path:
+    return state.run_dir(run_id) / "brief.md"
+
+
+def confirm(run_id: str, session: str | None) -> dict:
+    """Record the human-confirmed brief. Changing it later invalidates the rubric lock."""
+    with state.run_operation(run_id):
+        text = brief_path(run_id).read_text(encoding="utf-8")
+        errors = check(text)
+        if errors:
+            raise ValueError("brief fails its checks:\n- " + "\n- ".join(errors))
+
+        def change(r: dict) -> None:
+            new = digest(text)
+            if r.get("brief_hash") != new and (r["attempt"] > 0 or r.get("pending")):
+                raise ValueError("attempts have started; a changed brief needs a new run")
+            if r.get("brief_hash") != new:
+                r["rubric_hash"] = None
+            r["brief_hash"] = new
+            state.remember_session(r, session)
+        return state.update_run(run_id, change)

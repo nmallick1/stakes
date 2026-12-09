@@ -1,0 +1,144 @@
+"""stakes command line, called by the /stakes skill. End users never run it directly.
+
+Every command prints JSON (or text for list/show/memory-show) and exits 1 with a message on failure.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import brief  # noqa: E402
+import memory  # noqa: E402
+import rubric  # noqa: E402
+import runs  # noqa: E402
+import scoring  # noqa: E402
+import state  # noqa: E402
+
+MIN_PYTHON = (3, 10)
+
+
+def _out(data) -> None:
+    print(data if isinstance(data, str) else json.dumps(data, indent=2, sort_keys=True))
+
+
+def _paths(record: dict) -> dict:
+    folder = state.run_dir(record["id"])
+    return {"run_dir": str(folder), "raw": str(folder / "raw.md"), "brief": str(folder / "brief.md"),
+            "plan": str(folder / "private" / "plan.md"), "journal": str(folder / "private" / "journal.md"),
+            "rubric": str(folder / "rubric.json"), "handoff": str(folder / "handoff"),
+            "worktree": record["worktree"]}
+
+
+def _show(record: dict) -> dict:
+    return {"run": record, "paths": _paths(record), "next": runs.next_step(record)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="stakes_run")
+    p.add_argument("--session", help="session id; defaults to the tool's session environment variable")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    c = sub.add_parser("new", help="start a run: worktree, branch and run folder")
+    c.add_argument("--task-file", required=True, help="file holding the user's raw request")
+    c.add_argument("--description", required=True)
+    c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
+    c.add_argument("--cwd", default=".")
+
+    c = sub.add_parser("list")
+    c.add_argument("--all", action="store_true")
+    c.add_argument("--cwd", default=".")
+
+    for name in ("show", "resume", "check-brief", "confirm-brief", "lock-rubric", "save-rubric",
+                 "attempt-done", "run-checks", "score"):
+        sub.add_parser(name).add_argument("--run", required=True)
+    c = sub.add_parser("pause")
+    c.add_argument("--run", required=True)
+    c.add_argument("--reason", required=True)
+    c = sub.add_parser("accept-gaps")
+    c.add_argument("--run", required=True)
+    c.add_argument("--gap", action="append", required=True)
+    c = sub.add_parser("saved-rubric", help="path of the approved general rubric for a work type")
+    c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
+
+    c = sub.add_parser("memory-show")
+    c.add_argument("--cwd", default=".")
+    c = sub.add_parser("memory-add")
+    c.add_argument("--lesson", required=True)
+    c.add_argument("--source", required=True, choices=memory.SOURCES)
+    c.add_argument("--scope", required=True, choices=("project", "general"))
+    c.add_argument("--run", help="file a project lesson under this run's repository, wherever you are")
+    c.add_argument("--cwd", default=".")
+
+    args = p.parse_args(argv)
+    if sys.version_info < MIN_PYTHON:
+        print(f"stakes needs Python {'.'.join(map(str, MIN_PYTHON))}+", file=sys.stderr)
+        return 1
+    session = state.current_session(args.session)
+    try:
+        _out(_dispatch(args, session))
+        return 0
+    except (runs.StakesError, ValueError, KeyError, FileNotFoundError, TimeoutError) as exc:
+        print(f"stakes: {exc.args[0] if isinstance(exc, KeyError) and exc.args else exc}", file=sys.stderr)
+        return 1
+
+
+def _dispatch(args, session: str | None):
+    cmd = args.cmd
+    if cmd == "new":
+        task = Path(args.task_file).read_text(encoding="utf-8")
+        return _show(runs.new_run(task, args.description, args.work_type, args.cwd, session))
+    if cmd == "list":
+        return runs.format_runs(runs.list_runs(args.cwd, args.all), args.all)
+    if cmd == "show":
+        return _show(runs.touch(args.run, session))
+    if cmd == "resume":
+        return _show(runs.resume(args.run, session))
+    if cmd == "pause":
+        return _show(runs.pause(args.run, args.reason, session))
+    if cmd == "accept-gaps":
+        return _show(runs.accept_gaps(args.run, args.gap, session))
+    if cmd == "check-brief":
+        errors = brief.check(brief.brief_path(args.run).read_text(encoding="utf-8"))
+        if errors:
+            raise ValueError("brief fails its checks:\n- " + "\n- ".join(errors))
+        return {"ok": True}
+    if cmd == "confirm-brief":
+        return _show(brief.confirm(args.run, session))
+    if cmd == "lock-rubric":
+        return _show(rubric.lock(args.run, session))
+    if cmd == "save-rubric":
+        return {"saved": str(rubric.save_general(args.run))}
+    if cmd == "saved-rubric":
+        path = rubric.saved_path(args.work_type)
+        return {"path": str(path), "exists": path.exists()}
+    if cmd == "attempt-done":
+        return scoring.attempt_done(args.run, session)
+    if cmd == "run-checks":
+        return scoring.run_checks(args.run, session)
+    if cmd == "score":
+        return scoring.score(args.run, session)
+    if cmd == "memory-show":
+        return memory.show(_repo(args.cwd))
+    if cmd == "memory-add":
+        repo = None
+        if args.scope == "project":
+            repo = state.get_run(args.run)["repo"] if args.run else _repo(args.cwd)
+            if repo is None:
+                raise ValueError("project lessons need a Git repository or --run; use --scope general")
+        return {"saved": str(memory.add(args.lesson, args.source, repo))}
+    raise ValueError(f"unknown command {cmd}")
+
+
+def _repo(cwd: str) -> str | None:
+    try:
+        return runs.repo_key(runs.repo_root(cwd))
+    except runs.StakesError:
+        return None
+
+
+if __name__ == "__main__":
+    sys.exit(main())

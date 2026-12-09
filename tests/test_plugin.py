@@ -1,0 +1,490 @@
+"""Tests for the stakes plugin scripts and guard hook: temporary Git repo and STAKES_HOME, no network or models."""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import unittest.mock
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[1] / "plugin"
+sys.path.insert(0, str(PLUGIN / "skills" / "stakes" / "scripts"))
+sys.path.insert(0, str(PLUGIN / "hooks"))
+
+import brief  # noqa: E402
+import guard  # noqa: E402
+import memory  # noqa: E402
+import proctree  # noqa: E402
+import rubric  # noqa: E402
+import runs  # noqa: E402
+import scoring  # noqa: E402
+import state  # noqa: E402
+import stakes_run  # noqa: E402
+
+PASS = f'"{sys.executable}" -c "import sys; sys.exit(0)"'
+FAIL = f'"{sys.executable}" -c "import sys; sys.exit(1)"'
+SOURCE = [{"title": "Guide", "url": "https://example.com/guide", "accessed": "2025-01-31"}]
+
+BRIEF = """# Brief: hello
+## Goal
+- A hello script.
+## Users
+- Developers.
+## Deliverable
+- hello.py in the repo.
+## Requirements
+- R-1: print hello -> AC-1
+- R-2: handle a missing name -> AC-2
+## Acceptance criteria
+- AC-1: running hello.py prints "hello". Verify: test_hello
+- AC-2 (added): an empty name prints "hello, stranger". Verify: test_empty_name
+## Quality bar
+- Under 30 lines, no new dependencies.
+## Constraints
+- Python 3.10+.
+## Assumptions
+- None.
+## Open questions
+- (blocking) Which greeting? Answer: hello
+"""
+
+
+def criterion(cid, level="A", weight=1, **extra):
+    c = {"id": cid, "title": cid, "level": level, "weight": weight, "anchors": {"0": "bad", "7": "good"}}
+    if level in ("A", "B"):
+        c["check"] = PASS
+    else:
+        c["reason"] = "Needs reading the design in context to judge."
+    c.update(extra)
+    if "ac" not in c:
+        c.setdefault("sources", SOURCE)
+    return c
+
+
+class PluginTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(self._cleanup)
+        self.env = unittest.mock.patch.dict(os.environ, {"STAKES_HOME": str(self.tmp / "home")})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        for name in state.SESSION_ENV:
+            os.environ.pop(name, None)
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.git("remote", "add", "origin", "git@github.com:Owner/Repo.git")
+        (self.repo / "a.txt").write_text("a\n")
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+
+    def _cleanup(self):
+        subprocess.run(["git", "worktree", "prune"], cwd=self.repo, capture_output=True)
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", *args], cwd=cwd or self.repo, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = stakes_run.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def new_run(self, session="s1", work_type="code"):
+        task = self.tmp / "task.md"
+        task.write_text("print hello, and handle a missing name")
+        code, out, err = self.cli("--session", session, "new", "--task-file", str(task), "--description",
+                                  "hello script", "--work-type", work_type, "--cwd", str(self.repo))
+        self.assertEqual(code, 0, err)
+        return json.loads(out)["run"]
+
+    def ready_run(self, criteria):
+        run = self.new_run()
+        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
+        brief.confirm(run["id"], None)
+        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
+        rubric.lock(run["id"], None)
+        return run
+
+    def attempt(self, run_id, verdict, change="x"):
+        record = state.get_run(run_id)
+        (Path(record["worktree"]) / "work.txt").write_text(change)
+        n = scoring.attempt_done(run_id, None)["attempt"]
+        scoring.run_checks(run_id, None)
+        state.write_json(scoring.packet_dir(run_id, n) / scoring.VERDICT, {"attempt": n, **verdict})
+        return scoring.score(run_id, None)
+
+
+class RunLifecycleTest(PluginTest):
+    def test_new_run_uses_a_worktree_and_leaves_the_checkout_alone(self):
+        run = self.new_run()
+        self.assertEqual(run["repo"], "github.com/owner/repo")
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=run["worktree"]), f"stakes/{run['id']}")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(run["sessions"], ["s1"])
+
+    def test_list_filters_by_repo_and_shows_every_session_latest_first(self):
+        run = self.new_run()
+        runs.pause(run["id"], "network down", "s2")
+        runs.resume(run["id"], "s3")
+        other = self.tmp / "other"
+        other.mkdir()
+        self.git("init", "-q", cwd=other)
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-qm", "i", cwd=other)
+        self.assertEqual(runs.list_runs(other, everywhere=False), [])
+        code, out, _ = self.cli("list", "--cwd", str(self.repo))
+        self.assertIn("sessions: s3, s2, s1", out)
+        self.assertIn("github.com/owner/repo", self.cli("list", "--all")[1])
+
+    def test_pause_needs_a_reason_and_finished_runs_cannot_resume(self):
+        run = self.new_run()
+        with self.assertRaises(runs.StakesError):
+            runs.pause(run["id"], " ", None)
+        state.update_run(run["id"], lambda r: r.update(status="retained"))
+        with self.assertRaises(runs.StakesError):
+            runs.resume(run["id"], None)
+
+
+class StateTest(PluginTest):
+    def test_lock_is_exclusive_until_released(self):
+        path = state.registry_path()
+        with state.locked(path):
+            with self.assertRaises(TimeoutError):
+                with state.locked(path, timeout=0.2):
+                    pass
+        with state.locked(path, timeout=0.2):
+            pass
+
+
+class BriefTest(unittest.TestCase):
+    def test_valid_brief_passes(self):
+        self.assertEqual(brief.check(BRIEF), [])
+
+    def test_dropped_ask_vague_criterion_and_open_blocker_are_reported(self):
+        text = (BRIEF.replace("-> AC-2", "->")
+                .replace('prints "hello". Verify', "is fast and robust. Verify")
+                .replace("Answer: hello", ""))
+        errors = "\n".join(brief.check(text))
+        self.assertIn("R-2 maps to no acceptance criterion", errors)
+        self.assertIn("AC-1 uses vague terms", errors)
+        self.assertIn("unanswered blocking question", errors)
+
+
+class RubricTest(PluginTest):
+    def test_code_share_and_ac_coverage_are_enforced(self):
+        criteria = [criterion("design", "D", 2), criterion("t1", ac=["AC-1"])]
+        errors = "\n".join(rubric.validate({"criteria": criteria}, "code", ["AC-1", "AC-2"]))
+        self.assertIn("code-measured share is 33%", errors)
+        criteria = [criterion("tests", weight=3), criterion("t1", ac=["AC-1"])]
+        self.assertEqual(rubric.validate({"criteria": criteria}, "code", ["AC-1", "AC-2"]),
+                         ["AC-2 is not scored by any criterion"])
+
+    def test_gate_only_on_code_levels_and_general_criteria_need_sources(self):
+        errors = "\n".join(rubric.validate({"criteria": [
+            criterion("d", "D", gate="hard"), {**criterion("a"), "sources": [{"url": "http://x"}]}]}, "code"))
+        self.assertIn("gate must be", errors)
+        self.assertIn("needs sources", errors)
+
+    def test_tampering_after_lock_is_detected(self):
+        run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
+        path = rubric.rubric_path(run["id"])
+        data = json.loads(path.read_text())
+        data["criteria"][0]["check"] = "exit 0"
+        state.write_json(path, data)
+        with self.assertRaises(ValueError):
+            scoring.attempt_done(run["id"], None)
+
+    def test_saved_rubric_keeps_the_standards_but_not_this_repos_commands(self):
+        run = self.ready_run([criterion("tests", weight=3, timeout=60), criterion("acs", ac=["AC-1", "AC-2"])])
+        saved = json.loads(rubric.save_general(run["id"]).read_text(encoding="utf-8"))["criteria"]
+        self.assertEqual([c["id"] for c in saved], ["tests"])
+        self.assertFalse({"check", "timeout"} & set(saved[0]))
+        self.assertEqual(saved[0]["sources"], SOURCE)
+
+
+class ScoringTest(PluginTest):
+    def setUp(self):
+        super().setUp()
+        self.rubric = {"criteria": [criterion("tests", weight=3, gate="hard"), criterion("acs", ac=["AC-1"]),
+                                    criterion("review", "C", 1), criterion("design", "D", 1)]}
+        self.checks = [{"id": "tests", "passed": True}, {"id": "acs", "passed": True}]
+
+    def judged(self, review=7, design=7, findings=()):
+        return {"scores": {"review": {"score": review, "proof": "a.py:1" if review < 6 else ""},
+                           "design": {"score": design}}, "findings": list(findings)}
+
+    def test_all_good_is_retained_and_scores_are_split(self):
+        result = scoring.evaluate(self.rubric, self.checks, self.judged())
+        self.assertTrue(result["retained"])
+        self.assertEqual((result["code_score"], result["judged_score"]), (7, 7))
+
+    def test_failed_hard_gate_blocks_retention_even_with_perfect_judgment(self):
+        result = scoring.evaluate(self.rubric, [{"id": "tests", "passed": False}, self.checks[1]],
+                                  {**self.judged(), "scores": {**self.judged()["scores"], "tests": {"score": 7}}})
+        self.assertFalse(result["retained"])
+        self.assertEqual(result["gate"], 1)
+        self.assertIn("judged score ignored", result["notes"][0])
+
+    def test_missing_review_scores_zero_and_low_c_score_needs_proof(self):
+        verdict = self.judged()
+        del verdict["scores"]["design"]
+        self.assertFalse(scoring.evaluate(self.rubric, self.checks, verdict)["retained"])
+        verdict = self.judged(review=3)
+        verdict["scores"]["review"]["proof"] = ""
+        with self.assertRaises(ValueError):
+            scoring.evaluate(self.rubric, self.checks, verdict)
+
+    def test_unproven_serious_finding_counts_as_a_nit(self):
+        unproven = scoring.evaluate(self.rubric, self.checks, self.judged(findings=[{"severity": 6, "text": "x"}]))
+        proven = scoring.evaluate(self.rubric, self.checks,
+                                  self.judged(findings=[{"severity": 6, "text": "x", "proof": "a.py:2"}]))
+        self.assertTrue(unproven["retained"])
+        self.assertFalse(proven["retained"])
+
+    def test_fewer_open_serious_findings_rank_higher_when_rewards_tie(self):
+        def proven(severity):
+            return {"severity": severity, "text": "x", "proof": "a.py:2"}
+        two = scoring.evaluate(self.rubric, self.checks, self.judged(findings=[proven(5), proven(4)]))
+        one = scoring.evaluate(self.rubric, self.checks, self.judged(findings=[proven(5)]))
+        self.assertEqual(two["reward"], one["reward"])
+        self.assertGreater(scoring.rank(one), scoring.rank(two))
+
+
+class AttemptLoopTest(PluginTest):
+    def test_worse_attempt_is_reset_to_best_and_third_miss_is_fired(self):
+        run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"]),
+                              criterion("design", "D", 1)])
+        first = self.attempt(run["id"], {"scores": {"design": {"score": 1}}}, "first")
+        self.assertEqual(first["decision"], "continue")
+        second = self.attempt(run["id"], {"scores": {"design": {"score": 0}}}, "second")
+        self.assertEqual((second["decision"], second["best_attempt"]), ("continue", 1))
+        worktree = Path(state.get_run(run["id"])["worktree"])
+        self.assertEqual((worktree / "work.txt").read_text(), "first")
+        third = self.attempt(run["id"], {"scores": {"design": {"score": 1}}}, "third")
+        self.assertEqual(third["decision"], "fired")
+        self.assertEqual(state.get_run(run["id"])["status"], "fired")
+        self.assertIn(f"stakes/{run['id']}/attempt-2", self.git("tag", "--list", cwd=worktree))
+        with self.assertRaises(runs.StakesError):
+            scoring.attempt_done(run["id"], None)
+
+    def test_good_attempt_stops_early_and_instant_gate_fires(self):
+        run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
+        self.assertEqual(self.attempt(run["id"], {})["decision"], "retained")
+        run = self.ready_run([criterion("security", weight=3, gate="instant", check=FAIL),
+                              criterion("acs", ac=["AC-1", "AC-2"])])
+        self.assertEqual(self.attempt(run["id"], {})["decision"], "fired")
+
+    def test_packet_holds_only_the_evidence(self):
+        run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
+        packet = Path(scoring.attempt_done(run["id"], None)["packet"])
+        self.assertEqual(sorted(p.name for p in packet.iterdir()),
+                         ["brief.md", "diff.patch", "files.txt", "meta.json", "rubric.json"])
+        with self.assertRaises(runs.StakesError):
+            scoring.score(run["id"], None)  # no checks and no verdict yet
+
+    def test_contract_and_worktree_are_frozen_once_an_attempt_is_snapshotted(self):
+        run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
+        scoring.attempt_done(run["id"], None)
+        path = brief.brief_path(run["id"])
+        path.write_text(BRIEF.replace("A hello script.", "A goodbye script."), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            brief.confirm(run["id"], None)
+        path.write_text(BRIEF, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            rubric.lock(run["id"], None)
+        (Path(run["worktree"]) / "a.txt").write_text("edited after the snapshot")
+        with self.assertRaises(runs.StakesError):
+            scoring.run_checks(run["id"], None)
+
+    def test_check_side_effects_are_undone_and_a_timeout_kills_the_whole_process_tree(self):
+        writes = f'"{sys.executable}" -c "open(\'artifact.txt\', \'w\').write(\'x\')"'
+        hangs = (f'"{sys.executable}" -c "import subprocess, sys; '
+                 f'subprocess.run([sys.executable, \'-c\', \'import time; time.sleep(60)\'])"')
+        run = self.ready_run([criterion("tests", weight=3, check=writes),
+                              criterion("acs", ac=["AC-1", "AC-2"], check=hangs, timeout=1)])
+        scoring.attempt_done(run["id"], None)
+        started = time.monotonic()
+        result = scoring.run_checks(run["id"], None)
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertEqual(result["timed_out"], ["acs"])
+        self.assertFalse((Path(run["worktree"]) / "artifact.txt").exists())
+
+    def test_a_check_that_rewrites_source_fails_and_later_checks_see_the_snapshot(self):
+        formats = f'"{sys.executable}" -c "open(\'a.txt\', \'w\').write(\'formatted\')"'
+        sees_format = f'"{sys.executable}" -c "import sys; sys.exit(open(\'a.txt\').read() != \'formatted\')"'
+        run = self.ready_run([criterion("tests", weight=3, check=formats),
+                              criterion("acs", ac=["AC-1", "AC-2"], check=sees_format)])
+        scoring.attempt_done(run["id"], None)
+        result = scoring.run_checks(run["id"], None)
+        self.assertEqual([c["passed"] for c in result["checks"]], [False, False])
+        self.assertEqual(result["changed_source"], ["tests"])
+        self.assertEqual((Path(run["worktree"]) / "a.txt").read_text(), "a\n")
+        self.assertEqual(self.git("status", "--porcelain", cwd=run["worktree"]), "")
+
+    def test_a_timeout_also_kills_children_whose_parent_already_exited(self):
+        marker = self.tmp / "orphan-alive.txt"
+        script = self.tmp / "spawn.py"
+        script.write_text("import subprocess, sys\n"
+                          "subprocess.Popen([sys.executable, '-c', 'import pathlib, sys, time; time.sleep(3); "
+                          "pathlib.Path(sys.argv[1]).write_text(\"alive\")', sys.argv[1]])\n")
+        proctree.run(f'"{sys.executable}" "{script}" "{marker}"', str(self.tmp), dict(os.environ), timeout=1)
+        time.sleep(4)
+        self.assertFalse(marker.exists())
+
+
+class GuardTest(PluginTest):
+    def decide(self, command=None, session="other", evaluator=False, tool="Bash", cwd=None, parent=None, **args):
+        if command is not None:
+            args["command"] = command
+        return guard.decide({"session": session, "parent": parent, "tool": tool, "args": args,
+                             "cwd": str(cwd or self.tmp), "evaluator": evaluator})
+
+    def test_publishing_is_denied_only_while_a_run_is_active(self):
+        run = self.new_run(session="s1")
+        self.assertIsNotNone(self.decide("git push origin main", session="s1"))
+        self.assertIsNotNone(self.decide(f'git -C "{run["worktree"]}" push'))
+        self.assertIsNotNone(self.decide("gh pr create --fill", session="s1"))
+        self.assertIsNotNone(self.decide(None, session="s1", tool="github-mcp-server-create_pull_request"))
+        self.assertIsNone(self.decide("git stash push -m wip", session="s1"))
+        self.assertIsNone(self.decide("git push origin main"))  # another session, unrelated repo
+        state.update_run(run["id"], lambda r: r.update(status="retained"))
+        self.assertIsNone(self.decide("git push origin main", session="s1"))
+
+    def test_writing_docs_that_mention_git_push_is_allowed(self):
+        self.new_run(session="s1")
+        self.assertIsNone(self.decide(session="s1", tool="edit", path="README.md", new_str="run git push"))
+
+    def test_evaluator_reads_only_its_pending_packet_and_worktree(self):
+        run = self.new_run()
+        folder = state.run_dir(run["id"])
+        packet = folder / "packets" / "attempt-1"
+        worktree = Path(run["worktree"])
+        self.assertIsNotNone(self.decide(evaluator=True, tool="view", path=str(packet / "diff.patch")))  # none pending
+        state.update_run(run["id"], lambda r: r.update(pending=1))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="view", path=str(folder / "private" / "plan.md")))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="grep", path=str(folder)))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="view", path=str(packet / ".." / ".." / "private")))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="view", path=str(state.home() / "memory")))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="view", path=str(folder / "packets" / "attempt-2")))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="grep", path=str(state.home().parent)))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="grep", pattern="journal", cwd=self.repo))
+        self.assertIsNone(self.decide(evaluator=True, tool="grep", pattern="def ", cwd=worktree))
+        self.assertIsNone(self.decide(evaluator=True, tool="view", path=str(packet / "diff.patch")))
+        self.assertIsNone(self.decide(evaluator=True, tool="view", path=str(worktree / "a.txt")))
+        self.assertIsNone(self.decide(evaluator=True, tool="create", path=str(packet / "verdict.json")))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="create", path=str(packet / "brief.md")))
+        self.assertIsNotNone(self.decide("ls", evaluator=True))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="github-mcp-server-create_pull_request"))
+        spaced = state.home() / "worktrees" / "My Project-abc123"
+        state.update_run(run["id"], lambda r: r.update(worktree=str(spaced)))
+        self.assertIsNone(self.decide(evaluator=True, tool="view", path=str(spaced / "a.py")))
+
+    def test_only_the_evaluator_writes_the_verdict(self):
+        run = self.new_run()
+        verdict = state.run_dir(run["id"]) / "packets" / "attempt-1" / "verdict.json"
+        self.assertIsNotNone(self.decide(tool="Write", file_path=str(verdict)))
+        self.assertIsNotNone(self.decide(f"echo {{}} > {verdict}"))
+        self.assertIsNotNone(self.decide(tool="create", path="verdict.json", cwd=verdict.parent))
+        self.assertIsNotNone(self.decide("echo {} > verdict.json", cwd=verdict.parent))
+        self.assertIsNotNone(self.decide(f'Set-Location "{verdict.parent}"; Set-Content verdict.json "{{}}"',
+                                         cwd=self.repo))
+        self.assertIsNone(self.decide(tool="edit", path="notes.md", new_str=f"the evaluator writes {verdict}"))
+
+    def test_evaluator_is_confined_to_its_own_run_even_with_relative_paths(self):
+        mine, other = self.new_run(session="s1"), self.new_run(session="s2")
+        state.update_run(mine["id"], lambda r: r.update(pending=1))
+        packet = state.run_dir(mine["id"]) / "packets" / "attempt-1"
+        packet.mkdir(parents=True)
+
+        def evaluator(tool, path, cwd=None):
+            return self.decide(evaluator=True, session="sub", parent="s1", tool=tool, path=path, cwd=cwd)
+        self.assertIsNotNone(evaluator("view", "../../private/journal.md", cwd=packet))
+        self.assertIsNone(evaluator("view", "diff.patch", cwd=packet))
+        self.assertIsNotNone(evaluator("view", str(state.run_dir(other["id"]) / "packets")))
+        self.assertIsNotNone(evaluator("view", other["worktree"]))
+        self.assertIsNone(evaluator("create", "verdict.json", cwd=packet))
+        self.assertIsNotNone(evaluator("create", "../attempt-2/verdict.json", cwd=packet))
+        # one session driving two runs that both wait for a verdict: the evaluator gets neither
+        third = self.new_run(session="s1")
+        state.update_run(third["id"], lambda r: r.update(pending=1))
+        self.assertIsNotNone(evaluator("create", "verdict.json", cwd=packet))
+        third_verdict = state.run_dir(third["id"]) / "packets" / "attempt-1" / "verdict.json"
+        self.assertIsNotNone(evaluator("create", str(third_verdict)))
+
+    def test_unbound_run_still_guards_its_checkout_and_the_cli_binds_the_session(self):
+        run = self.new_run(session="")
+        self.assertEqual(run["sessions"], [])
+        self.assertIsNotNone(self.decide("gh pr create --fill", cwd=self.repo))
+        self.assertIsNone(self.decide("gh pr create --fill"))  # elsewhere
+        command = f'python "{PLUGIN}/skills/stakes/scripts/stakes_run.py" show --run {run["id"]}'
+        payload = {"session_id": "s7", "tool_name": "Bash", "tool_input": {"command": command}}
+        done = subprocess.run([sys.executable, str(PLUGIN / "hooks" / "guard.py")],
+                              input=json.dumps(payload).encode(), capture_output=True)
+        self.assertEqual((done.returncode, done.stdout), (0, b""))
+        self.assertEqual(state.get_run(run["id"])["sessions"], ["s7"])
+        self.assertIsNotNone(self.decide("git push", session="s7"))
+        runs.pause(run["id"], "network down", None)
+        self.assertIsNone(self.decide("gh pr create --fill", cwd=self.repo))
+
+    def test_hook_entry_point_handles_both_payload_shapes_a_bom_and_garbage(self):
+        self.new_run(session="s1")
+
+        def run_hook(raw: bytes):
+            done = subprocess.run([sys.executable, str(PLUGIN / "hooks" / "guard.py")], input=raw,
+                                  capture_output=True, env={**os.environ})
+            self.assertEqual(done.returncode, 0)
+            return done.stdout.decode()
+
+        claude = {"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "git push"}}
+        copilot = {"sessionId": "s1", "toolName": "bash", "toolArgs": json.dumps({"command": "git push"})}
+        for payload in (claude, copilot):
+            out = json.loads(run_hook(b"\xef\xbb\xbf" + json.dumps(payload).encode()))
+            self.assertEqual(out["permissionDecision"], "deny")
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+        # Shape captured from Copilot CLI 1.0.121: a subagent has its own session id plus its parent's.
+        subagent = {"session_id": "sub", "parent_agent_id": "s1", "tool_name": "Bash",
+                    "tool_input": {"command": "git push"}}
+        self.assertIn("deny", run_hook(json.dumps(subagent).encode()))
+        journal = str(state.home() / "runs" / "x" / "private" / "journal.md")
+        evaluator = {"session_id": "sub", "agent_type": "stakes:evaluator", "parent_agent_id": "s1",
+                     "tool_name": "Read", "tool_input": {"path": journal}}
+        self.assertIn("deny", run_hook(json.dumps(evaluator).encode()))
+        self.assertEqual(run_hook(b'{"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "ls"}}'), "")
+        self.assertIn("deny", run_hook(b"not json but git push"))
+        self.assertEqual(run_hook(b"not json"), "")
+
+
+class MemoryTest(PluginTest):
+    def test_human_lessons_rank_first_duplicates_are_dropped_and_index_points_to_files(self):
+        memory.add("Evaluator lesson", "evaluator", "github.com/owner/repo")
+        memory.add("Human lesson", "human", "github.com/owner/repo")
+        memory.add("human LESSON", "human", "github.com/owner/repo")
+        items = memory.lessons(memory.file_for("github.com/owner/repo"))
+        self.assertEqual([t for _, _, t in items], ["Human lesson", "Evaluator lesson"])
+        shown = memory.show("github.com/owner/repo")
+        self.assertIn("projects/github-com-owner-repo.md (2 lessons, 1 from you)", shown)
+        self.assertLess(shown.index("Human lesson"), shown.index("Evaluator lesson"))
+
+    def test_project_lesson_outside_a_repo_is_an_error(self):
+        code, _, err = self.cli("memory-add", "--lesson", "x", "--source", "human", "--scope", "project",
+                                "--cwd", str(self.tmp))
+        self.assertEqual(code, 1)
+        self.assertIn("need a Git repository", err)
+
+    def test_feedback_for_a_run_is_filed_under_its_repository_from_anywhere(self):
+        run = self.new_run()
+        code, out, err = self.cli("memory-add", "--lesson", "x", "--source", "human", "--scope", "project",
+                                  "--run", run["id"], "--cwd", str(self.tmp))
+        self.assertEqual(code, 0, err)
+        self.assertIn("github-com-owner-repo.md", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

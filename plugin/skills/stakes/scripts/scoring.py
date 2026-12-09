@@ -1,0 +1,279 @@
+"""Attempts, code checks, and the verdict. Code decides the outcome; the doer never does.
+
+Thresholds match the Python prototype (stakes/consequences.py, stakes/checks/judge.py):
+retained when the weighted goodness is at least 0.75, no criterion is below 0.3, no gate fired,
+and no open finding is above nit severity.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import proctree
+import rubric as rubrics
+import state
+from brief import brief_path
+from runs import StakesError, git
+
+SCALE_MAX = 7
+RETAIN_THRESHOLD = 0.75
+METRIC_FLOOR = 0.3
+NIT_SEVERITY = 2
+PROOF_SEVERITY = 4  # findings at least this severe must carry proof, else they count as a nit
+JUDGED_PROOF_BELOW = 6  # a level C score below this must carry proof
+GATE_COST = {"hard": 1, "instant": 2}
+CHECK_TIMEOUT_S = 900
+OUTPUT_TAIL = 4000
+VERDICT = "verdict.json"  # written by the evaluator agent only; the guard hook blocks other writers
+
+
+def packet_dir(run_id: str, attempt: int) -> Path:
+    return state.run_dir(run_id) / "packets" / f"attempt-{attempt}"
+
+
+def tag(record: dict, attempt: int) -> str:
+    return f"{record['branch']}/attempt-{attempt}"
+
+
+def _commit_all(worktree: str, message: str) -> None:
+    git("add", "-A", cwd=worktree)
+    identity: list[str] = []
+    for key, fallback in (("user.name", "stakes"), ("user.email", "stakes@localhost")):
+        has = subprocess.run(["git", "config", key], cwd=worktree, capture_output=True, text=True).stdout.strip()
+        if not has:
+            identity += ["-c", f"{key}={fallback}"]
+    git(*identity, "commit", "--allow-empty", "-q", "-m", message, cwd=worktree)
+
+
+def _head(worktree: str) -> str:
+    return git("rev-parse", "HEAD", cwd=worktree)
+
+
+def _snapshot(run_id: str, n: int) -> str:
+    return state.read_json(packet_dir(run_id, n) / "meta.json", {})["commit"]
+
+
+def _require_snapshot(record: dict, n: int, allowed_heads: set[str]) -> None:
+    """Checks and the evaluator must see exactly the committed attempt, nothing edited since."""
+    worktree = record["worktree"]
+    if _head(worktree) not in allowed_heads or git("status", "--porcelain", cwd=worktree):
+        raise StakesError(
+            f"the worktree no longer matches attempt {n} ({tag(record, n)}). Changes made after "
+            f"attempt-done belong to the next attempt: stash or discard them, then rerun this step.")
+
+
+def attempt_done(run_id: str, session: str | None) -> dict:
+    """Snapshot the worktree as the next attempt and build the evaluator's evidence packet."""
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        if record["status"] != "in_progress":
+            raise StakesError(f"run is {record['status']}")
+        if record.get("pending"):
+            raise StakesError(f"attempt {record['pending']} is waiting for its verdict; score it first")
+        if record["attempt"] >= record["max_attempts"]:
+            raise StakesError("no attempts left")
+        rubric = rubrics.verify_locked(record)
+        n = record["attempt"] + 1
+        _commit_all(record["worktree"], f"stakes {run_id}: attempt {n}")
+        git("tag", "-f", tag(record, n), cwd=record["worktree"])
+        commit = _head(record["worktree"])
+
+        packet = packet_dir(run_id, n)
+        if packet.exists():
+            shutil.rmtree(packet)
+        packet.mkdir(parents=True)
+        shutil.copyfile(brief_path(run_id), packet / "brief.md")
+        state.write_json(packet / "rubric.json", rubric)
+        diff = git("diff", "--binary", record["base"], commit, cwd=record["worktree"])
+        state.atomic_write(packet / "diff.patch", diff + "\n")
+        files = git("diff", "--name-status", record["base"], commit, cwd=record["worktree"])
+        state.atomic_write(packet / "files.txt", files + "\n")
+        state.write_json(packet / "meta.json", {"run": run_id, "attempt": n, "worktree": record["worktree"],
+                                                "tag": tag(record, n), "commit": commit,
+                                                "work_type": record["work_type"]})
+
+        def change(r: dict) -> None:
+            r["pending"] = n
+            state.remember_session(r, session)
+        state.update_run(run_id, change)
+        return {"attempt": n, "packet": str(packet), "tag": tag(record, n)}
+
+
+def _restore(worktree: str, ref: str) -> None:
+    """Put the worktree back exactly at `ref` (ignored files such as dependency folders are kept)."""
+    git("reset", "--hard", "-q", ref, cwd=worktree)
+    git("clean", "-fdq", cwd=worktree)
+
+
+def _source_changes(worktree: str, commit: str) -> list[str]:
+    """Tracked files a check changed, or a moved HEAD: either means it no longer checked the snapshot."""
+    if _head(worktree) != commit:
+        return ["HEAD moved off the attempt's commit"]
+    return git("status", "--porcelain", "--untracked-files=no", cwd=worktree).splitlines()
+
+
+def run_checks(run_id: str, session: str | None) -> dict:
+    """Run every A/B check against the attempt's snapshot. This executes project code on the host.
+
+    The worktree is restored to the snapshot after each check, so one check's side effects never
+    reach the next check, the evaluator or the next attempt. A check that changes tracked files
+    fails: whatever it passed on was not the snapshot being scored.
+    """
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        n = record.get("pending")
+        if not n:
+            raise StakesError("no attempt is waiting for checks; run attempt-done first")
+        rubric = rubrics.verify_locked(record)
+        commit = _snapshot(run_id, n)
+        worktree = record["worktree"]
+        _require_snapshot(record, n, {commit})
+        packet = packet_dir(run_id, n)
+        env = {**os.environ, "STAKES_PACKET": str(packet), "STAKES_RUN": run_id}
+        results = []
+        for c in rubric["criteria"]:
+            if c["level"] not in rubrics.CODE_LEVELS:
+                continue
+            started = time.monotonic()
+            try:
+                exit_code, output = proctree.run(c["check"], worktree, env, c.get("timeout", CHECK_TIMEOUT_S))
+                changed = _source_changes(worktree, commit)
+            finally:
+                _restore(worktree, commit)
+            result = {"id": c["id"], "passed": exit_code == 0 and not changed, "exit": exit_code,
+                      "output": output[-OUTPUT_TAIL:]}
+            if exit_code is None:
+                result["timed_out"] = True
+            if changed:
+                result["changed_source"] = changed[:20]
+            result["seconds"] = round(time.monotonic() - started, 1)
+            results.append(result)
+        state.write_json(packet / "checks.json", results)
+        state.update_run(run_id, lambda r: state.remember_session(r, session))
+        return {"attempt": n, "checks": [{k: r[k] for k in ("id", "passed", "exit")} for r in results],
+                "timed_out": [r["id"] for r in results if r.get("timed_out")],
+                "changed_source": [r["id"] for r in results if r.get("changed_source")]}
+
+
+def _int_score(value, where: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= SCALE_MAX:
+        raise ValueError(f"{where}: score must be an integer 0-{SCALE_MAX}")
+    return value
+
+
+def evaluate(rubric: dict, checks: list[dict], verdict: dict) -> dict:
+    """Pure scoring: combine code check results with the evaluator's judged scores and findings."""
+    by_check = {c["id"]: c for c in checks}
+    judged = verdict.get("scores") or {}
+    notes, rows, gate = [], [], 0
+    for c in rubric["criteria"]:
+        if c["level"] in rubrics.CODE_LEVELS:
+            result = by_check.get(c["id"])
+            if result is None:
+                raise ValueError(f"no check result for {c['id']}; run run-checks")
+            score, source = (SCALE_MAX if result["passed"] else 0), "code"
+            if not result["passed"] and c.get("gate"):
+                gate = max(gate, GATE_COST[c["gate"]])
+            if c["id"] in judged:
+                notes.append(f"{c['id']}: judged score ignored; code decides A/B criteria")
+        else:
+            entry = judged.get(c["id"])
+            if entry is None:
+                score, source = 0, "unreviewed"
+                notes.append(f"{c['id']}: not reviewed, scored 0")
+            else:
+                score, source = _int_score(entry.get("score"), c["id"]), "judge"
+                if c["level"] == "C" and score < JUDGED_PROOF_BELOW and not str(entry.get("proof", "")).strip():
+                    raise ValueError(f"{c['id']} is level C: a score below {JUDGED_PROOF_BELOW} needs 'proof'")
+        rows.append({"id": c["id"], "level": c["level"], "weight": c["weight"], "score": score, "source": source})
+
+    findings = []
+    for f in verdict.get("findings") or []:
+        severity = _int_score(f.get("severity"), "finding severity")
+        counted = severity if severity < PROOF_SEVERITY or str(f.get("proof", "")).strip() else NIT_SEVERITY
+        findings.append({**f, "counted_severity": counted})
+    blocking = [f for f in findings if f["counted_severity"] > NIT_SEVERITY]
+
+    def mean(subset: list[dict]) -> float | None:
+        total = sum(r["weight"] for r in subset)
+        return sum(r["weight"] * r["score"] for r in subset) / total / SCALE_MAX if total else None
+
+    overall = mean(rows)
+    floor = min(r["score"] for r in rows) / SCALE_MAX
+    reward = min(overall - RETAIN_THRESHOLD, floor - METRIC_FLOOR) - gate
+    code = mean([r for r in rows if r["level"] in rubrics.CODE_LEVELS])
+    judge = mean([r for r in rows if r["level"] not in rubrics.CODE_LEVELS])
+    return {
+        "criteria": rows, "findings": findings, "blocking_findings": len(blocking), "notes": notes,
+        "overall": round(overall, 4), "reward": round(reward, 4), "gate": gate,
+        "code_score": None if code is None else round(code * SCALE_MAX, 2),
+        "judged_score": None if judge is None else round(judge * SCALE_MAX, 2),
+        "retained": gate == 0 and reward >= 0 and not blocking,
+    }
+
+
+def rank(result: dict) -> list:
+    """Order attempts: retained first, then reward, then less open blocking severity.
+
+    The last key keeps a genuine fix when rewards tie (for example an all-code rubric that every
+    attempt passes while the evaluator's serious findings differ).
+    """
+    severity = sum(f["counted_severity"] for f in result["findings"] if f["counted_severity"] > NIT_SEVERITY)
+    return [int(result["retained"]), result["reward"], -severity]
+
+
+def score(run_id: str, session: str | None) -> dict:
+    """Score the evaluator's verdict.json in the pending attempt's packet and decide the outcome."""
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        n = record.get("pending")
+        if not n:
+            raise StakesError("no attempt is waiting for a verdict")
+        rubric = rubrics.verify_locked(record)
+        verdict_file = packet_dir(run_id, n) / VERDICT
+        if not verdict_file.exists():
+            raise StakesError(f"the evaluator has not written {verdict_file}")
+        try:
+            verdict = json.loads(verdict_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{verdict_file} is not valid JSON: {exc}") from exc
+        if verdict.get("attempt") != n:
+            raise ValueError(f"verdict is for attempt {verdict.get('attempt')}, expected {n}")
+        checks = state.read_json(packet_dir(run_id, n) / "checks.json", None)
+        if checks is None and any(c["level"] in rubrics.CODE_LEVELS for c in rubric["criteria"]):
+            raise StakesError("checks have not run for this attempt; run run-checks")
+        result = evaluate(rubric, checks or [], verdict)
+
+        best, best_rank = record.get("best_attempt"), record.get("best_rank")
+        if best is None or rank(result) >= best_rank:  # a tie goes to the newer, cumulative attempt
+            best, best_rank = n, rank(result)
+        # A rerun after a crash between the reset and the registry update finds the best tag checked out.
+        allowed = {_snapshot(run_id, n)} | ({_snapshot(run_id, best)} if best != n else set())
+        _require_snapshot(record, n, allowed)
+        if result["gate"] >= GATE_COST["instant"]:
+            decision = "fired"
+        elif result["retained"]:
+            decision = "retained"
+        elif n < record["max_attempts"]:
+            decision = "continue"
+        else:
+            decision = "fired"
+        if best != n:
+            _restore(record["worktree"], tag(record, best))
+
+        result.update({"attempt": n, "decision": decision, "best_attempt": best, "tag": tag(record, n),
+                       "evaluator_summary": verdict.get("summary", "")})
+        state.write_json(state.run_dir(run_id) / "verdicts" / f"attempt-{n}.json", result)
+
+        def change(r: dict) -> None:
+            r.update({"attempt": n, "pending": None, "best_attempt": best, "best_rank": best_rank,
+                      "last_decision": decision})
+            if decision != "continue":
+                r["status"] = decision
+            state.remember_session(r, session)
+        state.update_run(run_id, change)
+        return result

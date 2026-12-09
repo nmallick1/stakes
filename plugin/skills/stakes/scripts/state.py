@@ -1,0 +1,162 @@
+"""Durable stakes state: home folder layout, locked atomic JSON/text I/O, and the run registry.
+
+Everything a run needs to survive context compaction or a new session lives here, on disk.
+STAKES_HOME overrides the default ~/.stakes (used by tests).
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
+ACTIVE = ("in_progress", "paused")
+LOCK_TIMEOUT_S = 30.0
+SESSION_ENV = ("COPILOT_AGENT_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID")
+
+
+def home() -> Path:
+    return Path(os.environ.get("STAKES_HOME") or Path.home() / ".stakes").resolve()
+
+
+def run_dir(run_id: str) -> Path:
+    return home() / "runs" / run_id
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def read_json(path: Path, default: Any = None) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return default
+
+
+def write_json(path: Path, data: Any) -> None:
+    atomic_write(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+
+def _try_lock(fh) -> bool:
+    try:
+        if os.name == "nt":
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock(fh) -> None:
+    if os.name == "nt":
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def locked(path: Path, timeout: float = LOCK_TIMEOUT_S, busy: str | None = None) -> Iterator[None]:
+    """Cross-process exclusive lock on a file beside `path`.
+
+    The OS holds the lock (msvcrt/fcntl) and releases it if the process dies, so there is no stale
+    lock to reclaim. The lock file itself is left in place; deleting it would race with waiters.
+    """
+    lock = path.with_name(path.name + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + timeout
+    with open(lock, "a+b") as fh:
+        while not _try_lock(fh):
+            if time.monotonic() > deadline:
+                raise TimeoutError(busy or f"could not lock {path} within {timeout:.0f}s")
+            time.sleep(0.05)
+        try:
+            yield
+        finally:
+            _unlock(fh)
+
+
+@contextmanager
+def run_operation(run_id: str) -> Iterator[None]:
+    """Serialise commands that move a run forward (snapshot, checks, scoring, brief and rubric locks).
+
+    Callers read the run record after entering, so every check they make holds until they leave.
+    """
+    with locked(run_dir(run_id) / "run", timeout=5,
+                busy=f"another stakes command is working on run {run_id}; wait for it to finish"):
+        yield
+
+
+def registry_path() -> Path:
+    return home() / "registry.json"
+
+
+def load_registry() -> dict[str, dict]:
+    return read_json(registry_path(), {"runs": {}})["runs"]
+
+
+def add_run(record: dict) -> None:
+    path = registry_path()
+    with locked(path):
+        data = read_json(path, {"runs": {}})
+        if record["id"] in data["runs"]:
+            raise ValueError(f"run id already exists: {record['id']}")
+        data["runs"][record["id"]] = record
+        write_json(path, data)
+
+
+def get_run(run_id: str) -> dict:
+    record = load_registry().get(run_id)
+    if record is None:
+        raise KeyError(f"unknown run id: {run_id}")
+    return record
+
+
+def update_run(run_id: str, change: Callable[[dict], None]) -> dict:
+    """Apply `change` to one run record under the registry lock and return the saved record."""
+    path = registry_path()
+    with locked(path):
+        data = read_json(path, {"runs": {}})
+        record = data["runs"].get(run_id)
+        if record is None:
+            raise KeyError(f"unknown run id: {run_id}")
+        change(record)
+        record["updated"] = now()
+        write_json(path, data)
+        return record
+
+
+def current_session(explicit: str | None = None) -> str | None:
+    """The calling tool's session id; unexpanded placeholders such as '${X}' are ignored."""
+    for value in [explicit] + [os.environ.get(name) for name in SESSION_ENV]:
+        if value and value.strip() and "${" not in value:
+            return value.strip()
+    return None
+
+
+def remember_session(record: dict, session: str | None) -> None:
+    """Keep every session id that worked on the run, most recent first."""
+    if session:
+        record["sessions"] = [session] + [s for s in record.get("sessions", []) if s != session]
+
+
+def norm_path(path: str | Path) -> str:
+    return os.path.normcase(os.path.realpath(path))

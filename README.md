@@ -11,31 +11,37 @@ Works for coding tasks and for non-code work such as feature proposals.
 
 ![How stakes works](docs/architecture.svg)
 
-## Install and use (planned — the plugin is not built yet)
+## Install
 
-Install once, then use it from inside your AI tool in any Git repository:
+Needs Python 3.10+ and Git on your PATH. Install once:
 
 ```
-# Copilot CLI
+# Copilot CLI (in your terminal)
 copilot plugin marketplace add nmallick1/stakes
 copilot plugin install stakes@stakes
 
-# Claude Code
+# Claude Code (inside a session)
 /plugin marketplace add nmallick1/stakes
 /plugin install stakes@stakes
 ```
 
+## Use
+
+Inside your AI tool, in any Git repository, type `/stakes` followed by the work:
+
 ```
 /stakes add retry with backoff to the upload client, it keeps failing on flaky wifi, also log it
 /stakes propose an offline mode for the mobile app
-/stakes list            # runs in this repo         /stakes list all   # runs in all repos
-/stakes resume <id>     # continue a paused run
-/stakes-feedback <id> … # your review, remembered above the evaluator's
+/stakes list                     # runs in this repo
+/stakes list all                 # runs in every repo, with their session ids
+/stakes resume <id>              # continue a paused run, even from a new session
+/stakes feedback <id> <lesson>   # your review, remembered above the evaluator's
+/stakes memory                   # what stakes has learned
 ```
 
-VS Code, Codex, Cursor, Gemini CLI and OpenCode get generated install steps as each is verified
-(see [Supported tools](#supported-tools-planned)). No Python commands are needed to use stakes.
-
+You never run Python yourself. The skill calls its own scripts for everything that must be decided
+by code (brief checks, rubric locking, scoring, the keep/retry decision). The `stakes/` Python
+package in this repo is the old prototype, not the way to use stakes.
 ## How a run works
 
 1. **Restate the requirement.** Your notes become a clear brief: everything you asked for as numbered,
@@ -57,21 +63,25 @@ VS Code, Codex, Cursor, Gemini CLI and OpenCode get generated install steps as e
 Runs can be listed and resumed (`/stakes list`, `/stakes list all`, `/stakes resume <id>`), and
 tool or network failures pause a run instead of costing an attempt.
 
-## Supported tools (planned)
+## Supported tools
 
-One shared core (skills, agent definitions, rubrics, scripts) with small generated adapters for Copilot
-CLI, Claude Code, VS Code (Copilot), Codex CLI, Cursor, Gemini CLI and OpenCode. Not every tool can
-enforce every guarantee; at the start of a run stakes lists what's missing and only continues with
-your OK.
+One shared core (a skill, three agents, stdlib Python scripts and a guard hook) installed through the
+Claude Code plugin format, which Copilot CLI also reads. A tool is listed as verified only after it
+has been tested.
+
+| Tool | v0.1 state |
+|---|---|
+| Copilot CLI (1.0.121+) | Verified: plugin loads, `/stakes` runs the skill, the guard blocks `git push` during a run and confines the evaluator to its packet |
+| Claude Code | Same plugin and hook format; not yet tested |
+| VS Code, Codex CLI, Cursor, Gemini CLI, OpenCode | Not yet: generated adapters come later, one tool at a time |
 
 ## Status
 
 | Part | State |
 |---|---|
-| Plugin design | Agreed: [docs/design.md](docs/design.md) |
-| Plugin implementation | Not started |
-| Python prototype | Working, 84 tests, benchmarked on SWE-bench: [docs/prototype.md](docs/prototype.md) |
-
+| Plugin | v0.1 built: `plugin/` (design: [docs/design.md](docs/design.md)) |
+| Tests | `python -m unittest discover -s tests` (plugin scripts, guard hook, prototype) |
+| Python prototype | Reference only, benchmarked on SWE-bench: [docs/prototype.md](docs/prototype.md) |
 ### The prototype (reference only)
 
 The `stakes/` Python package is the original prototype the plugin is built from. It is kept for
@@ -85,12 +95,21 @@ python -m unittest discover -s tests    # tests
 
 Its command-line runner and the SWE-bench harness are described in [docs/prototype.md](docs/prototype.md).
 
-## Safety
+## Safety and limits
 
-- No auto-publishing: pushes, PR creation and merges are blocked by a guard hook where the tool
-  supports hooks.
-- A Git worktree separates files; it is **not** a security sandbox. Running project code or tests on
-  your machine needs your approval.
+- **No auto-publishing.** While a run is active, a guard hook denies `git push`, PR creation and
+  merges from that session, its subagents, or anything touching the run's worktree or branch. While
+  a run is in progress it also denies them from your original checkout of that repository.
+- **The guard is a guardrail, not a sandbox.** It matches commands and paths as text; a determined
+  workaround (for example a script that pushes) is not caught. A Git worktree separates files, not
+  processes.
+- **Checks run on your machine.** Rubric check commands run in the worktree only after you approve
+  the rubric that contains them. The worktree is reset to the attempt after each check, a check that
+  changes tracked files fails, and a check that times out is killed with everything it started.
+- **Evaluator boundary.** The evaluator may read only its attempt's packet and the worktree, and may
+  write only its verdict; other agents cannot write the verdict. It is tied to one run; evaluate one
+  run at a time per session. In Claude Code the evaluator is the same vendor's model, so the verdict
+  says so.
 - Rubrics that can't cite current standards stop the run rather than invent authority.
 
 ## License
