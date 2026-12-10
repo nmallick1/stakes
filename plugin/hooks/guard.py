@@ -66,18 +66,30 @@ def _slash(text: str) -> str:
 
 def parse(payload: dict) -> dict:
     """One shape for both the Copilot (camelCase) and Claude (snake_case) payloads."""
+    tool = str(payload.get("toolName") or payload.get("tool_name") or "")
     args = payload.get("toolArgs", payload.get("tool_input")) or {}
     if isinstance(args, str):
         try:
             args = json.loads(args)
         except ValueError:
-            args = {"command": args}
+            pass
+    tool_name = tool.lower().rsplit("/", 1)[-1]
+    if isinstance(args, dict):
+        patch = next((args[key] for key in ("command", "patch", "input")
+                      if isinstance(args.get(key), str)), "")
+    else:
+        patch = args if isinstance(args, str) else ""
+    if tool_name == "apply_patch" or (tool_name == "edit" and patch.startswith("*** Begin Patch")):
+        args = {"paths": re.findall(
+            r"(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n]+)\r?$", patch)}
+    elif isinstance(args, str):
+        args = {"command": args}
     agents = [str(payload.get(k) or "").strip().lower() for k in ("agentType", "agent_type", "agentName", "agent_name")]
     return {
         "session": payload.get("sessionId") or payload.get("session_id"),
         # a subagent has its own session id; its parent's binds it to the parent's run
         "parent": payload.get("parentAgentId") or payload.get("parent_agent_id"),
-        "tool": str(payload.get("toolName") or payload.get("tool_name") or ""),
+        "tool": tool,
         "args": args if isinstance(args, dict) else {"value": args},
         "cwd": str(payload.get("cwd") or ""),
         "evaluator": any(EVALUATOR.match(a) for a in agents),

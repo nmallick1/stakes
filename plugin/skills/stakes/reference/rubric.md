@@ -46,8 +46,10 @@ into a check command wherever possible.
   change tracked files or publish: a check that changes tracked files (for example a formatter not in
   its check-only mode) fails, because it did not check the attempt as committed. The worktree is
   reset after every check. They receive `STAKES_PACKET` (the attempt's packet folder) and
-  `STAKES_RUN`. Write them for the user's OS and shell. Prefer the project's own test and lint
-  commands. A check may run for up to 900 seconds unless the criterion sets `timeout`.
+  `STAKES_RUN`. Use Windows PowerShell on Windows and `sh` on
+  POSIX. Write every check for that shell; Stakes parses each command with the selected shell before
+  locking the rubric, without executing it. Prefer the project's own test and lint commands. A check
+  may run for up to 900 seconds unless the criterion sets `timeout`.
 - You may not weaken a check after locking. The evaluator also looks for tests that were weakened
   to pass.
 
@@ -78,5 +80,12 @@ into a check command wherever possible.
   ]
 }
 ```
+
+Before locking, show the user the commands and obtain approval to execute project code on the host.
+Run `STAKES preflight-checks --run <id>`; it runs the checks on a disposable worktree at the original
+base and reports output without scoring. An expected failing test is not a broken check; inspect
+failures for missing commands, dependencies, invalid arguments, timeouts, or other infrastructure
+errors. Correct those and repeat preflight as needed. A check for a new file or behavior may only
+become meaningful after implementation; do not weaken the acceptance bar to make the baseline pass.
 
 Then `STAKES lock-rubric --run <id>` and fix every error it reports.

@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -116,6 +117,63 @@ def _source_changes(worktree: str, commit: str) -> list[str]:
     return git("status", "--porcelain", "--untracked-files=no", cwd=worktree).splitlines()
 
 
+def preflight_checks(run_id: str, session: str | None) -> dict:
+    """Rehearse checks on an isolated base worktree without scoring the expected failures."""
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        if not record.get("brief_hash") or record.get("pending") or record["attempt"]:
+            raise StakesError("preflight requires a confirmed brief and no started attempts")
+        rubric = rubrics.load(run_id)
+        errors = rubrics.validate(rubric, record["work_type"],
+                                  rubrics.acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")))
+        if errors:
+            raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
+        for criterion in rubric["criteria"]:
+            if criterion["level"] in rubrics.CODE_LEVELS:
+                try:
+                    proctree.validate(criterion["check"])
+                except ValueError as exc:
+                    raise ValueError(f"criterion {criterion['id']}: {exc}") from exc
+
+        with tempfile.TemporaryDirectory(prefix="stakes-preflight-") as temp:
+            worktree = str(Path(temp) / "worktree")
+            packet = Path(temp) / "packet"
+            packet.mkdir()
+            git("worktree", "add", "--detach", "-q", worktree, record["base"], cwd=record["repo_path"])
+            try:
+                env = {**os.environ, "STAKES_PACKET": str(packet), "STAKES_RUN": run_id}
+                results = _execute_checks(rubric, worktree, record["base"], env)
+            finally:
+                git("worktree", "remove", "--force", worktree, cwd=record["repo_path"])
+        def remember_preflight(r: dict) -> None:
+            r["preflight_hash"] = rubrics.fingerprint(rubric, r["brief_hash"])
+            state.remember_session(r, session)
+        state.update_run(run_id, remember_preflight)
+        return {"baseline": record["base"], "checks": results}
+
+
+def _execute_checks(rubric: dict, worktree: str, commit: str, env: dict) -> list[dict]:
+    results = []
+    for c in rubric["criteria"]:
+        if c["level"] not in rubrics.CODE_LEVELS:
+            continue
+        started = time.monotonic()
+        try:
+            exit_code, output = proctree.run(c["check"], worktree, env, c.get("timeout", CHECK_TIMEOUT_S))
+            changed = _source_changes(worktree, commit)
+        finally:
+            _restore(worktree, commit)
+        result = {"id": c["id"], "passed": exit_code == 0 and not changed, "exit": exit_code,
+                  "output": output[-OUTPUT_TAIL:]}
+        if exit_code is None:
+            result["timed_out"] = True
+        if changed:
+            result["changed_source"] = changed[:20]
+        result["seconds"] = round(time.monotonic() - started, 1)
+        results.append(result)
+    return results
+
+
 def run_checks(run_id: str, session: str | None) -> dict:
     """Run every A/B check against the attempt's snapshot. This executes project code on the host.
 
@@ -134,24 +192,7 @@ def run_checks(run_id: str, session: str | None) -> dict:
         _require_snapshot(record, n, {commit})
         packet = packet_dir(run_id, n)
         env = {**os.environ, "STAKES_PACKET": str(packet), "STAKES_RUN": run_id}
-        results = []
-        for c in rubric["criteria"]:
-            if c["level"] not in rubrics.CODE_LEVELS:
-                continue
-            started = time.monotonic()
-            try:
-                exit_code, output = proctree.run(c["check"], worktree, env, c.get("timeout", CHECK_TIMEOUT_S))
-                changed = _source_changes(worktree, commit)
-            finally:
-                _restore(worktree, commit)
-            result = {"id": c["id"], "passed": exit_code == 0 and not changed, "exit": exit_code,
-                      "output": output[-OUTPUT_TAIL:]}
-            if exit_code is None:
-                result["timed_out"] = True
-            if changed:
-                result["changed_source"] = changed[:20]
-            result["seconds"] = round(time.monotonic() - started, 1)
-            results.append(result)
+        results = _execute_checks(rubric, worktree, commit, env)
         state.write_json(packet / "checks.json", results)
         state.update_run(run_id, lambda r: state.remember_session(r, session))
         return {"attempt": n, "checks": [{k: r[k] for k in ("id", "passed", "exit")} for r in results],

@@ -72,7 +72,8 @@ Files on disk are the truth, not this conversation. After any break or context l
    parallel, revise, and have the whole plan re-reviewed after any change. Record decisions and
    their reasons in `private/journal.md`.
 6. **Lock the rubric.** Read [reference/rubric.md](reference/rubric.md) and follow it to write
-   `rubric.json`, then `STAKES lock-rubric --run <id>`.
+   `rubric.json`, obtain approval, run and review `STAKES preflight-checks --run <id>`, then
+   `STAKES lock-rubric --run <id>`.
 7. **Attempt.** Read [reference/attempts.md](reference/attempts.md) and follow it: work only in the
    worktree, review, `attempt-done`, `run-checks`, the `evaluator` agent, `score`. Repeat while the
    decision is `continue`.

@@ -13,6 +13,7 @@ import json
 import re
 from pathlib import Path
 
+import proctree
 import state
 from brief import acceptance_ids, brief_path, digest
 
@@ -120,8 +121,18 @@ def lock(run_id: str, session: str | None) -> dict:
         rubric = load(run_id)
         ac_ids = acceptance_ids(brief_path(run_id).read_text(encoding="utf-8"))
         errors = validate(rubric, record["work_type"], ac_ids)
+        if not errors:
+            for criterion in rubric["criteria"]:
+                if criterion["level"] not in CODE_LEVELS:
+                    continue
+                try:
+                    proctree.validate(criterion["check"])
+                except ValueError as exc:
+                    errors.append(f"criterion {criterion['id']}: {exc}")
         if errors:
             raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
+        if record.get("preflight_hash") != fingerprint(rubric, record["brief_hash"]):
+            raise ValueError("run preflight-checks and review its results before locking this rubric")
 
         def change(r: dict) -> None:
             r["rubric_hash"] = fingerprint(rubric, r["brief_hash"])

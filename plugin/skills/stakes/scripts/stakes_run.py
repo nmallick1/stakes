@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--all", action="store_true")
     c.add_argument("--cwd", default=".")
 
-    for name in ("show", "resume", "check-brief", "confirm-brief", "lock-rubric", "save-rubric",
+    for name in ("show", "resume", "check-brief", "confirm-brief", "preflight-checks", "lock-rubric", "save-rubric",
                  "attempt-done", "run-checks", "score"):
         sub.add_parser(name).add_argument("--run", required=True)
     c = sub.add_parser("pause")
@@ -108,6 +108,8 @@ def _dispatch(args, session: str | None):
         return {"ok": True}
     if cmd == "confirm-brief":
         return _show(brief.confirm(args.run, session))
+    if cmd == "preflight-checks":
+        return scoring.preflight_checks(args.run, session)
     if cmd == "lock-rubric":
         return _show(rubric.lock(args.run, session))
     if cmd == "save-rubric":

@@ -25,8 +25,13 @@ import scoring  # noqa: E402
 import state  # noqa: E402
 import stakes_run  # noqa: E402
 
-PASS = f'"{sys.executable}" -c "import sys; sys.exit(0)"'
-FAIL = f'"{sys.executable}" -c "import sys; sys.exit(1)"'
+def python_command(code):
+    prefix = "& " if os.name == "nt" else ""
+    return f'{prefix}"{sys.executable}" -c "{code}"'
+
+
+PASS = python_command("import sys; sys.exit(0)")
+FAIL = python_command("import sys; sys.exit(1)")
 SOURCE = [{"title": "Guide", "url": "https://example.com/guide", "accessed": "2025-01-31"}]
 
 BRIEF = """# Brief: hello
@@ -110,6 +115,7 @@ class PluginTest(unittest.TestCase):
         brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
         brief.confirm(run["id"], None)
         state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
+        scoring.preflight_checks(run["id"], None)
         rubric.lock(run["id"], None)
         return run
 
@@ -178,6 +184,54 @@ class BriefTest(unittest.TestCase):
 
 
 class RubricTest(PluginTest):
+    def test_preflight_reports_baseline_failures_without_touching_worktree_or_scoring(self):
+        run = self.new_run()
+        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
+        brief.confirm(run["id"], None)
+        criteria = [criterion("tests", weight=3, check=FAIL), criterion("acs", ac=["AC-1", "AC-2"])]
+        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
+        worktree = Path(run["worktree"])
+        (worktree / "uncommitted.txt").write_text("keep")
+
+        code, output, error = self.cli("preflight-checks", "--run", run["id"])
+        self.assertEqual(code, 0, error)
+        self.assertEqual([c["passed"] for c in json.loads(output)["checks"]], [False, True])
+        self.assertEqual((worktree / "uncommitted.txt").read_text(), "keep")
+        record = state.get_run(run["id"])
+        self.assertIsNone(record["rubric_hash"])
+        self.assertEqual(record["attempt"], 0)
+        self.assertIsNone(record["pending"])
+        criteria[0]["check"] = PASS
+        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
+        with self.assertRaisesRegex(ValueError, "preflight-checks"):
+            rubric.lock(run["id"], None)
+
+    def test_lock_rejects_invalid_check_syntax_before_freezing_rubric(self):
+        run = self.new_run()
+        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
+        brief.confirm(run["id"], None)
+        invalid = "if (" if os.name == "nt" else "if then"
+        criteria = [criterion("tests", weight=3, check=invalid), criterion("acs", ac=["AC-1", "AC-2"])]
+        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
+
+        with self.assertRaisesRegex(ValueError, "invalid .* syntax"):
+            rubric.lock(run["id"], None)
+        self.assertIsNone(state.get_run(run["id"])["rubric_hash"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell check runner")
+    def test_powershell_checks_preserve_native_and_shell_failures(self):
+        commands = [
+            ("$x = 2; if ($x -ne 2) { exit 1 }", 0),
+            (python_command("import sys; sys.exit(7)"), 7),
+            ("stakes_missing_command_12345", 1),
+            (python_command("import sys; sys.exit(7)") + "; Write-Output 'recovered'", 0),
+        ]
+        for command, expected in commands:
+            with self.subTest(command=command):
+                proctree.validate(command)
+                exit_code, output = proctree.run(command, str(self.tmp), dict(os.environ), 20)
+                self.assertEqual(exit_code, expected, output)
+
     def test_code_share_and_ac_coverage_are_enforced(self):
         criteria = [criterion("design", "D", 2), criterion("t1", ac=["AC-1"])]
         errors = "\n".join(rubric.validate({"criteria": criteria}, "code", ["AC-1", "AC-2"]))
@@ -304,9 +358,9 @@ class AttemptLoopTest(PluginTest):
             scoring.run_checks(run["id"], None)
 
     def test_check_side_effects_are_undone_and_a_timeout_kills_the_whole_process_tree(self):
-        writes = f'"{sys.executable}" -c "open(\'artifact.txt\', \'w\').write(\'x\')"'
-        hangs = (f'"{sys.executable}" -c "import subprocess, sys; '
-                 f'subprocess.run([sys.executable, \'-c\', \'import time; time.sleep(60)\'])"')
+        writes = python_command("open('artifact.txt', 'w').write('x')")
+        hangs = python_command("import subprocess, sys; "
+                               "subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])")
         run = self.ready_run([criterion("tests", weight=3, check=writes),
                               criterion("acs", ac=["AC-1", "AC-2"], check=hangs, timeout=1)])
         scoring.attempt_done(run["id"], None)
@@ -317,8 +371,8 @@ class AttemptLoopTest(PluginTest):
         self.assertFalse((Path(run["worktree"]) / "artifact.txt").exists())
 
     def test_a_check_that_rewrites_source_fails_and_later_checks_see_the_snapshot(self):
-        formats = f'"{sys.executable}" -c "open(\'a.txt\', \'w\').write(\'formatted\')"'
-        sees_format = f'"{sys.executable}" -c "import sys; sys.exit(open(\'a.txt\').read() != \'formatted\')"'
+        formats = python_command("open('a.txt', 'w').write('formatted')")
+        sees_format = python_command("import sys; sys.exit(open('a.txt').read() != 'formatted')")
         run = self.ready_run([criterion("tests", weight=3, check=formats),
                               criterion("acs", ac=["AC-1", "AC-2"], check=sees_format)])
         scoring.attempt_done(run["id"], None)
@@ -339,7 +393,8 @@ class AttemptLoopTest(PluginTest):
             contain = proctree._contain
             patch = unittest.mock.patch.object(proctree, "_contain", lambda p: (time.sleep(1), contain(p))[1])
         with patch:
-            proctree.run(f'"{sys.executable}" "{script}" "{marker}"', str(self.tmp), dict(os.environ), timeout=1)
+            prefix = "& " if os.name == "nt" else ""
+            proctree.run(f'{prefix}"{sys.executable}" "{script}" "{marker}"', str(self.tmp), dict(os.environ), timeout=1)
         time.sleep(4)
         self.assertFalse(marker.exists())
 
@@ -401,6 +456,28 @@ class GuardTest(PluginTest):
         self.assertIsNotNone(self.decide(f'Set-Location "{verdict.parent}"; Set-Content verdict.json "{{}}"',
                                          cwd=self.repo))
         self.assertIsNone(self.decide(tool="edit", path="notes.md", new_str=f"the evaluator writes {verdict}"))
+
+    def test_patch_tool_allows_only_the_evaluators_own_verdict(self):
+        run = self.new_run()
+        state.update_run(run["id"], lambda r: r.update(pending=1))
+        packet = state.run_dir(run["id"]) / "packets" / "attempt-1"
+        verdict = packet / "verdict.json"
+        patch = f"*** Begin Patch\n*** Add File: {verdict}\n+{{}}\n*** End Patch\n"
+        payload = {"sessionId": "s1", "agentType": "stakes:evaluator", "toolName": "apply_patch",
+                   "toolArgs": patch, "cwd": str(self.repo)}
+        self.assertIsNone(guard.decide(guard.parse(payload)))
+        payload["toolArgs"] = json.dumps(patch)
+        self.assertIsNone(guard.decide(guard.parse(payload)))
+        payload["toolArgs"] = {"command": patch}
+        self.assertIsNone(guard.decide(guard.parse(payload)))
+        payload["toolName"] = "Edit"
+        payload["toolArgs"] = patch
+        self.assertIsNone(guard.decide(guard.parse(payload)))
+        payload["toolArgs"] = patch.replace("*** End Patch", f"*** Add File: {packet / 'brief.md'}\n+x\n*** End Patch")
+        self.assertIsNotNone(guard.decide(guard.parse(payload)))
+        payload["toolArgs"] = patch
+        payload.pop("agentType")
+        self.assertIsNotNone(guard.decide(guard.parse(payload)))
 
     def test_evaluator_is_confined_to_its_own_run_even_with_relative_paths(self):
         mine, other = self.new_run(session="s1"), self.new_run(session="s2")

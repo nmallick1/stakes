@@ -8,11 +8,47 @@ On POSIX the command gets its own process group.
 """
 from __future__ import annotations
 
+import base64
 import os
+import shutil
 import signal
 import subprocess
 
 KILL_GRACE_S = 10
+
+
+def _windows_shell() -> str:
+    executable = shutil.which("powershell")
+    if executable:
+        return executable
+    raise ValueError("checks on Windows require Windows PowerShell on PATH")
+
+
+def validate(command: str) -> None:
+    """Parse a check without executing it, using the same shell as run()."""
+    if os.name == "nt":
+        source = base64.b64encode(command.encode("utf-8")).decode("ascii")
+        script = (
+            f"$source = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{source}')); "
+            "$tokens = $null; $errors = $null; "
+            "[System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, "
+            "[ref]$errors) > $null; "
+            "if ($errors.Count -gt 0) { $errors | ForEach-Object { "
+            "[Console]::Error.WriteLine($_.Message) }; exit 1 }; exit 0"
+        )
+        encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+        shell, args = _windows_shell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
+        name = "PowerShell"
+    else:
+        shell, args, name = "/bin/sh", ["-n", "-c", command], "sh"
+    try:
+        result = subprocess.run([shell, *args], capture_output=True, text=True, timeout=10)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"{name} syntax validation timed out") from exc
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()
+        raise ValueError(f"invalid {name} syntax" + (f": {detail}" if detail else ""))
+
 
 if os.name == "nt":
     import ctypes
@@ -84,10 +120,27 @@ if os.name == "nt":
 
 def run(command: str, cwd: str, env: dict, timeout: float) -> tuple[int | None, str]:
     """Exit code and merged output. On timeout the whole tree is killed and the exit code is None."""
-    group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | _CREATE_SUSPENDED} if os.name == "nt"
-             else {"start_new_session": True})
-    proc = subprocess.Popen(command, shell=True, cwd=cwd, env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
+    if os.name == "nt":
+        wrapped = (
+            "$ErrorActionPreference = 'Stop'\n"
+            "try {\n"
+            f"{command}\n"
+            "  $stakesSucceeded = $?\n"
+            "  $stakesExitCode = $LASTEXITCODE\n"
+            "  if ($stakesSucceeded) { exit 0 }\n"
+            "  if ($null -ne $stakesExitCode -and $stakesExitCode -ne 0) { exit $stakesExitCode }\n"
+            "  exit 1\n"
+            "} catch { [Console]::Error.WriteLine($_); exit 1 }\n"
+        )
+        args = [_windows_shell(), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-Command", wrapped]
+        group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | _CREATE_SUSPENDED}
+        proc = subprocess.Popen(args, shell=False, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **group)
+    else:
+        proc = subprocess.Popen(command, shell=True, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                                start_new_session=True)
     job = _contain(proc) if os.name == "nt" else None
     try:
         try:

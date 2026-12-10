@@ -103,9 +103,10 @@ Its command-line runner and the SWE-bench harness are described in [docs/prototy
 - **The guard is a guardrail, not a sandbox.** It matches commands and paths as text; a determined
   workaround (for example a script that pushes) is not caught. A Git worktree separates files, not
   processes.
-- **Checks run on your machine.** Rubric check commands run in the worktree only after you approve
-  the rubric that contains them. The worktree is reset to the attempt after each check, a check that
-  changes tracked files fails, and a check that times out is killed with everything it started.
+- **Checks run on your machine.** With your approval, checks first run against a temporary base
+  worktree before the rubric locks, then against each attempt. They use Windows PowerShell on Windows
+  and `sh` on POSIX. The worktree is reset after each check, a check that changes tracked files
+  fails, and a check that times out is killed with everything it started.
 - **Evaluator boundary.** The evaluator may read only its attempt's packet and the worktree, and may
   write only its verdict; other agents cannot write the verdict. It is tied to one run; evaluate one
   run at a time per session. In Claude Code the evaluator is the same vendor's model, so the verdict
