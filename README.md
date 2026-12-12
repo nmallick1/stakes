@@ -2,10 +2,10 @@
 
 **An AI agent that works as if its job depends on it, because it does.**
 
-You give stakes a task, even a rough stream of thought. It has at most **3 attempts** to convince an
-**independent evaluator** that the result is good enough to keep. Speed earns nothing; only quality
-does: completeness, no regressions or security holes, reuse, simplicity, robustness, scalability and
-long-term maintainability. Wherever possible the score is computed by code, not by an LLM's opinion.
+You give stakes a task, even a rough stream of thought. One accountable professional prepares an
+independently reviewed plan for your approval, then has at most **two attempts** to meet a
+standards-based rubric. Automated checks and, where needed, your own assessments determine the
+verdict; model judgments do not. Speed earns nothing; quality does.
 
 Works for coding tasks and for non-code work such as feature proposals.
 
@@ -13,7 +13,8 @@ Works for coding tasks and for non-code work such as feature proposals.
 
 ## Install
 
-Needs Python 3.10+ and Git on your PATH. Install once:
+Needs Python 3.10+, Git and Copilot CLI on your PATH. The project must be a Git repository with
+at least one commit. No clone of this repository is needed. Install once:
 
 ```
 # Copilot CLI (in your terminal)
@@ -26,6 +27,15 @@ copilot plugin install stakes@stakes
 ```
 
 ## Use
+
+Start Copilot CLI in the project you want to work on:
+
+```powershell
+Set-Location C:\Projects\P1
+copilot
+```
+
+Trust the project folder when prompted, then inside Copilot:
 
 Inside your AI tool, in any Git repository, type `/stakes` followed by the work:
 
@@ -42,23 +52,29 @@ Inside your AI tool, in any Git repository, type `/stakes` followed by the work:
 You never run Python yourself. The skill calls its own scripts for everything that must be decided
 by code (brief checks, rubric locking, scoring, the keep/retry decision). The `stakes/` Python
 package in this repo is the old prototype, not the way to use stakes.
+
 ## How a run works
 
 1. **Restate the requirement.** Your notes become a clear brief: everything you asked for as numbered,
-   testable acceptance criteria, plus what a senior engineer would add (marked "added") and the
-   quality bar. Nothing you asked for is dropped. You confirm the brief.
-2. **Plan, then review the whole plan** with specialist reviewers (security, SRE, blind spots,
-   regression, QA, …), staffed to the work.
-3. **Lock a rubric.** If none exists for this kind of work, one is drafted from cited, current industry
-   standards (you approve it the first time). Most of its weight must be measurable by code.
-4. **Work in attempts** (max 3) in a separate local Git worktree. Each attempt builds on the last plus
-   the evaluator's feedback; a worse attempt is rolled back to the best one.
-5. **Evaluate.** Code checks first, then an independent evaluator (a different vendor's model where
-   possible) for what code can't measure. A script, not the agent, decides: retained → stop early;
-   otherwise try again.
-6. **Hand off to you.** Local branches and PR description files, with a verdict showing code-scored and
-   judged parts separately. **stakes never pushes, opens PRs or merges; you publish.**
-7. **Learn.** Lessons, with your feedback ranked highest, go into private Markdown memory for next time.
+   testable acceptance criteria, plus what a senior practitioner would add (marked "added") and the
+   quality bar. Nothing you asked for is dropped.
+2. **Choose one accountable professional** for the main responsibilities, including a specialty or
+   jurisdiction when relevant. Other specialists may review; you can override the choice.
+3. **Plan and review.** A reviewer independently examines the complete plan. You see the summary
+   first, then the details, brief and rubric, and approve them before implementation.
+4. **Lock a rubric.** Reuse or draft criteria for this professional and deliverable, grounded in
+   relevant, cited standards. Checks are approved and rehearsed before the rubric locks.
+5. **Work and evaluate.** Work starts from the project's committed `HEAD` in a separate local Git
+   worktree. Automated checks run against the submitted snapshot. You assess any criteria that
+   cannot genuinely be automated. The scorer allows one correction attempt, then retains or fires.
+6. **Hand off to you.** Local branches and review notes show the verdict, check results, human
+   assessments and remaining limitations. **stakes never pushes, opens PRs or merges; you publish.**
+7. **Learn.** `/stakes feedback <id> <lesson>` saves your guidance for the repository in private
+   Markdown memory. It applies only to that repository unless you say it applies everywhere, and it
+   takes precedence over evaluator lessons.
+
+You decide the requirements and trade-offs; reviewers advise. Your feedback
+guides future work, but it doesn't replace check results or change a recorded verdict.
 
 Runs can be listed and resumed (`/stakes list`, `/stakes list all`, `/stakes resume <id>`), and
 tool or network failures pause a run instead of costing an attempt.
@@ -71,7 +87,7 @@ has been tested.
 
 | Tool | v0.1 state |
 |---|---|
-| Copilot CLI (1.0.121+) | Verified: installs from this repo's marketplace, `/stakes` runs the skill, the guard blocks `git push` during a run and confines the evaluator to its packet |
+| Copilot CLI (1.0.121+) | Plugin installation and guard verified; the revised workflow has not yet been verified end to end |
 | Claude Code | Same plugin and hook format; not yet tested |
 | VS Code, Codex CLI, Cursor, Gemini CLI, OpenCode | Not yet: generated adapters come later, one tool at a time |
 
@@ -107,10 +123,11 @@ Its command-line runner and the SWE-bench harness are described in [docs/prototy
   worktree before the rubric locks, then against each attempt. They use Windows PowerShell on Windows
   and `sh` on POSIX. The worktree is reset after each check, a check that changes tracked files
   fails, and a check that times out is killed with everything it started.
-- **Evaluator boundary.** The evaluator may read only its attempt's packet and the worktree, and may
-  write only its verdict; other agents cannot write the verdict. It is tied to one run; evaluate one
-  run at a time per session. In Claude Code the evaluator is the same vendor's model, so the verdict
-  says so.
+- Automated checks only establish what they actually test. Criteria requiring human judgment need
+  your assessment and evidence; the agent must not invent them. Like other agent instructions,
+  plan approval and human authorship rely on the host's interaction and permissions.
+- Memory and run state are local under `~/.stakes` and do not automatically transfer to another
+  machine. Uncommitted changes in the original checkout are not part of a new run's starting point.
 - Rubrics that can't cite current standards stop the run rather than invent authority.
 
 ## License

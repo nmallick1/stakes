@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 import state
+from runs import git
 
 SECTIONS = ("Goal", "Users", "Deliverable", "Requirements", "Acceptance criteria", "Quality bar",
             "Constraints", "Assumptions", "Open questions")
@@ -116,6 +117,60 @@ def confirm(run_id: str, session: str | None) -> dict:
                 raise ValueError("attempts have started; a changed brief needs a new run")
             if r.get("brief_hash") != new:
                 r["rubric_hash"] = None
+                r["plan_hash"] = None
+                r["approved_rubric_hash"] = None
             r["brief_hash"] = new
             state.remember_session(r, session)
         return state.update_run(run_id, change)
+
+
+def plan_path(run_id: str) -> Path:
+    return state.run_dir(run_id) / "private" / "plan.md"
+
+
+def confirm_plan(run_id: str, session: str | None) -> dict:
+    """Freeze the independently reviewed plan after the human has approved it."""
+    import rubric as rubrics
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        if not record.get("brief_hash") or digest(brief_path(run_id).read_text(encoding="utf-8")) != record["brief_hash"]:
+            raise ValueError("confirm the current brief before approving the plan")
+        if not record.get("pending") and not record["attempt"]:
+            if (git("rev-parse", "HEAD", cwd=record["worktree"]) != record["base"]
+                    or git("status", "--porcelain", cwd=record["worktree"])):
+                raise ValueError("the worktree changed before plan approval; approve the plan before implementation")
+        text = plan_path(run_id).read_text(encoding="utf-8")
+        parts = sections(text)
+        for heading in ("summary", "detailed plan", "independent review"):
+            if not any(line.strip() for line in parts.get(heading, [])):
+                raise ValueError(f"plan needs a nonempty ## {heading.title()} section")
+        new = digest(text)
+        rubric = rubrics.load(run_id)
+        errors = rubrics.validate(rubric, record["work_type"], acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")),
+                                  human_assessment=True)
+        if errors:
+            raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
+        rubric_hash = rubrics.fingerprint(rubric, record["brief_hash"])
+        if (record.get("pending") or record["attempt"]) and (
+                record.get("plan_hash") != new or record.get("approved_rubric_hash") != rubric_hash):
+            raise ValueError("attempts have started; a changed approach requires a new run")
+        def change(r: dict) -> None:
+            if r.get("plan_hash") != new or r.get("approved_rubric_hash") != rubric_hash:
+                r["rubric_hash"] = None
+                r["preflight_hash"] = None
+            r["plan_hash"] = new
+            r["approved_rubric_hash"] = rubric_hash
+            state.remember_session(r, session)
+        return state.update_run(run_id, change)
+
+
+def verify_plan(record: dict) -> None:
+    if record.get("workflow_version") != 2:
+        return
+    import rubric as rubrics
+    if not record.get("brief_hash") or digest(brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:
+        raise ValueError("confirmed brief changed; reconfirm it before work")
+    if not record.get("plan_hash") or digest(plan_path(record["id"]).read_text(encoding="utf-8")) != record["plan_hash"]:
+        raise ValueError("plan is not approved or changed after approval; reconfirm it before work")
+    if record.get("approved_rubric_hash") != rubrics.fingerprint(rubrics.load(record["id"]), record["brief_hash"]):
+        raise ValueError("rubric changed after approval; reconfirm the plan before work")

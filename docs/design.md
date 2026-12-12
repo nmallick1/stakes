@@ -1,5 +1,17 @@
 # stakes design
 
+## Revised workflow
+
+New runs select one accountable professional and save standards-based rubrics by profile and
+deliverable type. An independent reviewer reviews the plan before the user approves the brief and
+plan; approved plan changes require renewed approval before work, or a new run after work starts.
+Each run permits an initial attempt and one correction. Automated checks and explicit human
+assessments determine the verdict; missing human assessments cannot yield retention. Saved state
+from prior runs retains its original rubric, attempt limit and evaluator-based scoring.
+
+The v0.1 implementation and original proposal below are historical; they describe the earlier
+three-attempt, mixed-judgment workflow, not the revised behavior.
+
 Status: v0.1 implemented in `plugin/` for Copilot CLI (verified) and Claude Code (same format,
 untested). See [v0.1 implementation](#v01-implementation) for what was built, verified findings and
 deviations from the plan below. The Python prototype is documented in [prototype.md](prototype.md);
@@ -151,11 +163,11 @@ Docker. Attempts use one continuous session, with files on disk as the durable s
      choosing between a quick result and a better one, it picks the one with higher quality,
      reusability, simplicity, robustness, scalability and long-term maintainability. "Done faster"
      is never a reason in a plan or journal.
-     - Reuse is the default, not an absolute: prefer extending existing code, even if that means
-       changing it, over copy-pasting. But if forcing reuse would add coupling, special cases or
-       complexity, a small, clear duplicate is allowed. The plan or journal must say why (e.g. "the
-       two paths change for different reasons"), and the evaluator checks that reason. Convenience
-       or speed is never a valid reason.
+     - Reuse or extend existing code, even if that means changing it, rather than copy-paste.
+       Duplicate only when sharing would make the broader product architecture worse by adding
+       unnecessary coupling or complexity between parts that change independently. The plan or
+       journal records that product-wide trade-off and the evaluator judges it from the surrounding
+       code. Convenience and speed never justify duplication.
      - The quality bar section of the brief states, per work type, what each of these qualities
        means for this task, so the evaluator can score against it.
    - The brief is checked before it is shown: every AC is testable (measurable condition, no
@@ -216,7 +228,9 @@ Docker. Attempts use one continuous session, with files on disk as the durable s
    independent evaluator only for judgment that checks cannot make. Give it a sanitized packet, not
    the journal or private planning notes. Add a guard hook and least-privilege agent tools; prohibit
    publishing actions and request human approval before running project code/tests on the host.
-   Record human feedback distinctly from evaluator findings.
+   Record human feedback distinctly from evaluator findings and rank it above them. Human feedback is
+   repo-specific by default (users rarely generalize); it is saved for all work only on explicit request.
+   The user's confirmed decisions govern the work; findings, checks and verdicts remain independent.
 6. **Private memory, metrics and operating documentation.** Implement home-folder Markdown memory,
    remote-based project keys, atomic/locked writes, and progressive disclosure. Report attempts,
    outcome/retention rate, elapsed time, and usage when available. Copilot CLI documents

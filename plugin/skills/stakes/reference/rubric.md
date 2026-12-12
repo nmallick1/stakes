@@ -7,13 +7,15 @@ brief; any later change to either makes scoring fail.
 
 ## 1. General criteria
 
-`STAKES saved-rubric --work-type <type>` tells you whether the user has approved general criteria
-for this work type before.
+`STAKES saved-rubric --work-type <type> --profile "<professional and specialty>"` tells you
+whether the user has approved general criteria for this profile and deliverable type before.
+Use a sufficiently specific profile for the specialty and jurisdiction; do not reuse, for example,
+a UX research rubric for an attorney merely because both deliver documents.
 
 - **Saved:** copy its criteria into this run's rubric with titles, levels, weights, anchors and
   sources unchanged. Saved criteria carry no `check` command, because commands belong to one
   repository: write a `check` for this repository's toolchain for every A/B criterion.
-- **Not saved:** ask the `standards-author` agent to draft them, then a `reviewer` to check source
+- **Not saved:** ask the `standards-author` agent to draft them for the selected profile, then a `reviewer` to check source
   validity, coverage and the measurement levels. Show the user the criteria with their sources and
   ask for approval (first time only). After the rubric locks, run `STAKES save-rubric --run <id>`
   so later runs reuse them.
@@ -33,15 +35,13 @@ into a check command wherever possible.
 | --- | --- | --- |
 | A | a command's exit code (0 = pass, scored 7; otherwise 0) | `check` |
 | B | a command that verifies structured facts the deliverable carries (a risk table where each risk has a mitigation, metrics with numbers, links that resolve) | `check` |
-| C | the evaluator, but a score below 6 needs verifiable proof | `reason` |
-| D | the evaluator's judgment | `reason` |
+| H | the user's explicit assessment, from 0 to 7, with their evidence or reason | `reason` |
 
-- At least 60% of the weight must be A/B for `code`, 40% for `document`.
-- C and D need a `reason` (20+ characters) saying why code cannot measure it. Weak reasons get the
-  criterion redesigned.
-- `gate` (`hard` or `instant`) only on A/B. A failed hard gate blocks retention; a failed instant gate
-  fires the run at once. Use instant only for unacceptable outcomes (for example a security scan
-  failing).
+- Prefer meaningful A/B checks, but never misrepresent a subjective proxy as proof of quality.
+  Use H when a criterion cannot be objectively automated and explain why in `reason` (20+
+  characters). The user must assess every H criterion before retention.
+- `gate` may be `hard` on A/B. Every failed automated check blocks retention; all failures have
+  one correction attempt. Do not use instant gates in new runs.
 - Checks run in the worktree with the user's approval, on the host, not in a sandbox. They must not
   change tracked files or publish: a check that changes tracked files (for example a formatter not in
   its check-only mode) fails, because it did not check the attempt as committed. The worktree is
@@ -50,8 +50,8 @@ into a check command wherever possible.
   POSIX. Write every check for that shell; Stakes parses each command with the selected shell before
   locking the rubric, without executing it. Prefer the project's own test and lint commands. A check
   may run for up to 900 seconds unless the criterion sets `timeout`.
-- You may not weaken a check after locking. The evaluator also looks for tests that were weakened
-  to pass.
+- You may not weaken a check after locking. The independent plan reviewer examines the checks,
+  including whether the doer can weaken them or whether they actually measure the criterion.
 
 ## 4. File: `rubric.json`
 
@@ -71,9 +71,10 @@ into a check command wherever possible.
       "check": "python -m pytest -q tests/test_export.py", "ac": ["AC-1"]
     },
     {
-      "id": "design-tradeoffs", "title": "Design fits the codebase", "level": "D", "weight": 1,
-      "anchors": {"0": "bolted on, duplicates existing code", "4": "works, some missed reuse",
-                  "7": "extends existing abstractions; simplest design that meets the brief"},
+      "id": "design-tradeoffs", "title": "Design fits the codebase", "level": "H", "weight": 1,
+      "anchors": {"0": "bolted on or duplicates code without an architectural need",
+                  "4": "works, some missed reuse",
+                  "7": "reuses code where it fits; simplest design for the product that meets the brief"},
       "reason": "Whether a design fits the surrounding architecture needs reading code in context.",
       "sources": [{"title": "...", "url": "https://...", "accessed": "2025-01-31"}]
     }
@@ -89,3 +90,10 @@ errors. Correct those and repeat preflight as needed. A check for a new file or 
 become meaningful after implementation; do not weaken the acceptance bar to make the baseline pass.
 
 Then `STAKES lock-rubric --run <id>` and fix every error it reports.
+
+## Legacy runs
+
+Runs without `workflow_version: 2` retain their existing rubric rules: C and D are evaluated by
+the independent evaluator, A/B require at least 60% of code-rubric weight or 40% for documents,
+and instant gates are permitted. For these runs, omit `--profile` when looking up an old saved
+rubric. Do not mix new H criteria into a legacy run.

@@ -5,8 +5,8 @@
     general.md                    lessons that apply to all work
     projects/<repo-slug>.md       lessons for one repository (keyed by normalized Git remote)
 
-A lesson line:  - [human|evaluator] YYYY-MM-DD <lesson>
-Human feedback always ranks above evaluator lessons.
+A lesson line:  - [human|checks|evaluator] YYYY-MM-DD <lesson>
+Human feedback always ranks above other lessons.
 """
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from pathlib import Path
 
 import state
 
-SOURCES = ("human", "evaluator")
+SOURCES = ("human", "checks", "evaluator")
 INDEX_TOP = 10
-LINE = re.compile(r"^- \[(human|evaluator)\] (\d{4}-\d{2}-\d{2}) (.+)$")
+LINE = re.compile(r"^- \[(human|checks|evaluator)\] (\d{4}-\d{2}-\d{2}) (.+)$")
 
 
 def root() -> Path:
@@ -56,8 +56,11 @@ def add(lesson: str, source: str, repo: str | None) -> Path:
     path = file_for(repo)
     with state.locked(path):
         items = lessons(path)
-        if any(text.lower() == lesson.lower() for _, _, text in items):
-            return path
+        existing = next((item for item in items if item[2].lower() == lesson.lower()), None)
+        if existing:
+            if source != "human" or existing[0] == "human":
+                return path
+            items.remove(existing)
         items = _rank(items + [(source, state.now()[:10], lesson)])
         state.atomic_write(path, _render(f"Lessons: {repo or 'all work'}", items))
     _rebuild_index()
@@ -78,12 +81,16 @@ def _rebuild_index() -> None:
 
 
 def show(repo: str | None) -> str:
-    """The layer read at run start: the index, then the top lessons for this repo and in general."""
+    """Show the index and top lessons across applicable scopes, human feedback first."""
     index = root() / "index.md"
     out = [index.read_text(encoding="utf-8") if index.exists() else "# stakes memory\n\n(no lessons yet)\n"]
-    for title, path in (("This repository", file_for(repo)), ("All work", file_for(None))):
-        items = lessons(path)
-        if items:
-            out.append(f"\n## Top lessons: {title}  (full list: {path})\n")
-            out += [f"- [{s}] {t}\n" for s, _, t in items[:INDEX_TOP]]
+    scopes = [("This repository", file_for(repo))] if repo else []
+    scopes.append(("All work", file_for(None)))
+    top = [(title, path, lessons(path)[:INDEX_TOP]) for title, path in scopes]
+    for source in SOURCES:
+        for title, path, items in top:
+            texts = [text for kind, _, text in items if kind == source]
+            if texts:
+                out.append(f"\n## {source.title()} lessons: {title}  (full list: {path})\n")
+                out.extend(f"- [{source}] {text}\n" for text in texts)
     return "".join(out)

@@ -46,15 +46,21 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--task-file", required=True, help="file holding the user's raw request")
     c.add_argument("--description", required=True)
     c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
+    c.add_argument("--profile", required=True, help="one accountable professional, including relevant specialty")
     c.add_argument("--cwd", default=".")
 
     c = sub.add_parser("list")
     c.add_argument("--all", action="store_true")
     c.add_argument("--cwd", default=".")
 
-    for name in ("show", "resume", "check-brief", "confirm-brief", "preflight-checks", "lock-rubric", "save-rubric",
+    for name in ("show", "resume", "check-brief", "confirm-brief", "confirm-plan", "preflight-checks", "lock-rubric", "save-rubric",
                  "attempt-done", "run-checks", "score"):
         sub.add_parser(name).add_argument("--run", required=True)
+    c = sub.add_parser("assess")
+    c.add_argument("--run", required=True)
+    c.add_argument("--criterion", required=True)
+    c.add_argument("--score", required=True, type=int)
+    c.add_argument("--evidence", required=True)
     c = sub.add_parser("pause")
     c.add_argument("--run", required=True)
     c.add_argument("--reason", required=True)
@@ -63,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--gap", action="append", required=True)
     c = sub.add_parser("saved-rubric", help="path of the approved general rubric for a work type")
     c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
+    c.add_argument("--profile", help="professional profile (omit only for legacy runs)")
 
     c = sub.add_parser("memory-show")
     c.add_argument("--cwd", default=".")
@@ -90,7 +97,7 @@ def _dispatch(args, session: str | None):
     cmd = args.cmd
     if cmd == "new":
         task = Path(args.task_file).read_text(encoding="utf-8")
-        return _show(runs.new_run(task, args.description, args.work_type, args.cwd, session))
+        return _show(runs.new_run(task, args.description, args.work_type, args.cwd, session, args.profile))
     if cmd == "list":
         return runs.format_runs(runs.list_runs(args.cwd, args.all), args.all)
     if cmd == "show":
@@ -108,6 +115,8 @@ def _dispatch(args, session: str | None):
         return {"ok": True}
     if cmd == "confirm-brief":
         return _show(brief.confirm(args.run, session))
+    if cmd == "confirm-plan":
+        return _show(brief.confirm_plan(args.run, session))
     if cmd == "preflight-checks":
         return scoring.preflight_checks(args.run, session)
     if cmd == "lock-rubric":
@@ -115,12 +124,14 @@ def _dispatch(args, session: str | None):
     if cmd == "save-rubric":
         return {"saved": str(rubric.save_general(args.run))}
     if cmd == "saved-rubric":
-        path = rubric.saved_path(args.work_type)
+        path = rubric.saved_path(args.work_type, args.profile)
         return {"path": str(path), "exists": path.exists()}
     if cmd == "attempt-done":
         return scoring.attempt_done(args.run, session)
     if cmd == "run-checks":
         return scoring.run_checks(args.run, session)
+    if cmd == "assess":
+        return scoring.record_assessment(args.run, args.criterion, args.score, args.evidence, session)
     if cmd == "score":
         return scoring.score(args.run, session)
     if cmd == "memory-show":

@@ -2,9 +2,9 @@
 
 A criterion is scored 0-7 (7 best) and declares how it is measured:
     A  code check decides it (exit code 0 = pass)
-    B  an LLM extracts facts to a file, and a code check verifies and scores them
-    C  judged, but a below-bar score must carry proof (e.g. a failing test or a quoted line)
-    D  pure judgment, with a stated reason why code cannot measure it
+    B  code checks structured facts in the deliverable
+    H  the human assesses a criterion that cannot be automated
+    C/D  legacy evaluator-judged criteria
 """
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from pathlib import Path
 
 import proctree
 import state
-from brief import acceptance_ids, brief_path, digest
+from brief import acceptance_ids, brief_path, digest, verify_plan
 
-LEVELS = ("A", "B", "C", "D")
+LEVELS = ("A", "B", "C", "D", "H")
 CODE_LEVELS = ("A", "B")
 GATES = ("hard", "instant")
 MIN_CODE_SHARE = {"code": 0.6, "document": 0.4}
@@ -29,7 +29,8 @@ def code_share(criteria: list[dict]) -> float:
     return sum(c["weight"] for c in criteria if c["level"] in CODE_LEVELS) / total if total else 0.0
 
 
-def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None) -> list[str]:
+def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None,
+             human_assessment: bool = False) -> list[str]:
     errors: list[str] = []
     criteria = rubric.get("criteria")
     if not isinstance(criteria, list) or not criteria:
@@ -52,6 +53,10 @@ def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None) -> l
         level = c.get("level")
         if level not in LEVELS:
             errors.append(f"{where}: level must be one of {', '.join(LEVELS)}")
+        elif human_assessment and level in ("C", "D"):
+            errors.append(f"{where}: use H for human assessment, not an LLM judgment")
+        elif not human_assessment and level == "H":
+            errors.append(f"{where}: H requires the human-assessment workflow")
         weight = c.get("weight")
         if not isinstance(weight, (int, float)) or isinstance(weight, bool) or weight <= 0:
             errors.append(f"{where}: weight must be a positive number")
@@ -66,10 +71,12 @@ def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None) -> l
         if timeout is not None and (not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
                                     or timeout <= 0):
             errors.append(f"{where}: timeout must be a positive number of seconds")
-        if level in ("C", "D") and len(str(c.get("reason", "")).strip()) < 20:
+        if level in ("C", "D", "H") and len(str(c.get("reason", "")).strip()) < 20:
             errors.append(f"{where}: level {level} needs a 'reason' why code cannot measure it")
         if c.get("gate") is not None and (c["gate"] not in GATES or level not in CODE_LEVELS):
             errors.append(f"{where}: gate must be 'hard' or 'instant' and only on A/B criteria")
+        if human_assessment and c.get("gate") == "instant":
+            errors.append(f"{where}: instant gates are not supported; allow one correction attempt")
         acs = c.get("ac") or []
         covered.update(acs)
         if not acs:
@@ -83,7 +90,7 @@ def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None) -> l
         return errors
     minimum = MIN_CODE_SHARE.get(work_type, MIN_CODE_SHARE["document"])
     share = code_share(criteria)
-    if share < minimum:
+    if not human_assessment and share < minimum:
         errors.append(f"code-measured share is {share:.0%}; {work_type} work needs at least {minimum:.0%} "
                       "of the weight at level A or B. Redesign criteria to be checkable by code.")
     if ac_ids is not None:
@@ -120,7 +127,8 @@ def lock(run_id: str, session: str | None) -> dict:
             raise ValueError("attempts have started; the rubric stays as locked")
         rubric = load(run_id)
         ac_ids = acceptance_ids(brief_path(run_id).read_text(encoding="utf-8"))
-        errors = validate(rubric, record["work_type"], ac_ids)
+        verify_plan(record)
+        errors = validate(rubric, record["work_type"], ac_ids, record.get("workflow_version") == 2)
         if not errors:
             for criterion in rubric["criteria"]:
                 if criterion["level"] not in CODE_LEVELS:
@@ -142,6 +150,7 @@ def lock(run_id: str, session: str | None) -> dict:
 
 def verify_locked(record: dict) -> dict:
     """The rubric as locked; fails if the rubric or the brief changed since."""
+    verify_plan(record)
     rubric = load(record["id"])
     if not record.get("rubric_hash") or fingerprint(rubric, record["brief_hash"]) != record["rubric_hash"]:
         raise ValueError("rubric or brief changed after locking; scores would not be comparable")
@@ -150,8 +159,15 @@ def verify_locked(record: dict) -> dict:
     return rubric
 
 
-def saved_path(work_type: str) -> Path:
-    return state.home() / "rubrics" / f"{work_type}.json"
+def saved_path(work_type: str, profile: str | None = None) -> Path:
+    if profile is None:
+        return state.home() / "rubrics" / f"{work_type}.json"
+    normalized = " ".join(profile.casefold().split())
+    if not normalized:
+        raise ValueError("profile is required")
+    slug = re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")[:60] or "profile"
+    key = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+    return state.home() / "rubrics" / f"{work_type}-{slug}-{key}.json"
 
 
 def save_general(run_id: str) -> Path:
@@ -161,16 +177,20 @@ def save_general(run_id: str) -> Path:
     own `check` for every A/B criterion before locking.
     """
     record = state.get_run(run_id)
+    if record.get("workflow_version") == 2:
+        verify_locked(record)
     general = [{k: v for k, v in c.items() if k not in REPO_SPECIFIC}
                for c in load(run_id)["criteria"] if not c.get("ac")]
     if not general:
         raise ValueError("the rubric has no general criteria to save")
-    rubric = {"work_type": record["work_type"], "approved": state.now(), "criteria": general}
-    errors = [e for e in validate(rubric, record["work_type"])
+    rubric = {"work_type": record["work_type"], "profile": record.get("profile"),
+              "approved": state.now(), "criteria": general}
+    errors = [e for e in validate(rubric, record["work_type"],
+                                  human_assessment=record.get("workflow_version") == 2)
               if "code-measured share" not in e and "needs a 'check' command" not in e]
     if errors:
         raise ValueError("general criteria fail validation:\n- " + "\n- ".join(errors))
-    path = saved_path(record["work_type"])
+    path = saved_path(record["work_type"], record.get("profile"))
     with state.locked(path):
         state.write_json(path, rubric)
     return path

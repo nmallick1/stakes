@@ -8,7 +8,7 @@ from pathlib import Path
 
 import state
 
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 2
 WORK_TYPES = ("code", "document")
 
 
@@ -57,11 +57,15 @@ def _new_id(existing: dict) -> str:
             return run_id
 
 
-def new_run(task: str, description: str, work_type: str, cwd: str | Path, session: str | None) -> dict:
+def new_run(task: str, description: str, work_type: str, cwd: str | Path, session: str | None,
+            profile: str) -> dict:
     if work_type not in WORK_TYPES:
         raise StakesError(f"work type must be one of {', '.join(WORK_TYPES)}")
     if not task.strip():
         raise StakesError("the task is empty")
+    profile = " ".join(profile.split())
+    if not profile:
+        raise StakesError("select one accountable professional profile")
     root = repo_root(cwd)
     base = git("rev-parse", "HEAD", cwd=root)
     run_id = _new_id(state.load_registry())
@@ -77,10 +81,12 @@ def new_run(task: str, description: str, work_type: str, cwd: str | Path, sessio
 
     record = {
         "id": run_id, "description": description.strip()[:120], "work_type": work_type,
+        "workflow_version": 2, "profile": profile,
         "repo": repo_key(root), "repo_path": str(root), "worktree": str(worktree), "branch": branch,
         "base": base, "status": "in_progress", "reason": "", "attempt": 0, "max_attempts": MAX_ATTEMPTS,
         "pending": None, "best_attempt": None, "best_rank": None, "last_decision": None,
-        "brief_hash": None, "rubric_hash": None, "gaps_accepted": [],
+        "brief_hash": None, "plan_hash": None, "approved_rubric_hash": None,
+        "rubric_hash": None, "gaps_accepted": [],
         "sessions": [session] if session else [], "created": state.now(), "updated": state.now(),
     }
     state.add_run(record)
@@ -155,11 +161,23 @@ def next_step(record: dict) -> str:
         return "step 1: write brief.md, run check-brief, get the human's confirmation, then confirm-brief"
     if not (folder / "private" / "plan.md").exists():
         return "step 2: write private/plan.md and get the whole-plan review"
+    if record.get("workflow_version") == 2:
+        import brief
+        try:
+            brief.verify_plan(record)
+        except (ValueError, FileNotFoundError):
+            if record.get("pending") or record["attempt"]:
+                return "approved plan changed after work started; restore it or start a new run"
+            return "step 2: review the plan independently, present it to the user, then confirm-plan"
     if not record.get("rubric_hash"):
+        if record.get("workflow_version") == 2:
+            return "step 3: run preflight-checks, review its results, then lock-rubric"
         return "step 3: write rubric.json, then lock-rubric"
     if record.get("pending"):
         n = record["pending"]
         if not (folder / "packets" / f"attempt-{n}" / "checks.json").exists():
             return f"step 4: attempt {n} is snapshotted; run-checks (needs the human's OK to run project code)"
+        if record.get("workflow_version") == 2:
+            return f"step 5: record any required human assessments for attempt {n}, then score"
         return f"step 5: give packets/attempt-{n} to the evaluator, then score its verdict"
     return f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}"

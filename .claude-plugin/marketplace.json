@@ -1,13 +1,13 @@
 {
   "name": "stakes",
   "owner": { "name": "Nazeef Mallick", "url": "https://github.com/nmallick1" },
-  "metadata": { "description": "The stakes plugin: quality over speed, scored by an independent evaluator." },
+  "metadata": { "description": "The stakes plugin: quality over speed, with reviewed plans and measurable standards." },
   "plugins": [
     {
       "name": "stakes",
       "source": "./plugin",
-      "description": "Restates your request as a checkable brief, works in a separate Git worktree, and is scored by an independent evaluator for up to three attempts. Never pushes or opens PRs.",
-      "version": "0.1.0",
+      "description": "Selects an accountable professional, plans for your approval, and scores up to two attempts with automated checks and human assessments. Never publishes.",
+      "version": "0.2.0",
       "license": "MIT"
     }
   ]

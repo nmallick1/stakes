@@ -35,9 +35,10 @@ for them; the guard hook blocks any path outside the packet and worktree. You ha
    `Verify:` line says? A missing or unverified AC is a finding.
 5. Look for blind spots the doer did not consider: edge cases, failure paths, security, concurrency,
    upgrades and migration, observability, documentation, and the people who maintain this later.
-6. Check the principal standards: reuse of existing code over copy-paste (a duplicate needs a stated
-   reason that holds up), simplicity, robustness, scalability and long-term maintainability. Do not
-   reward extra code; simpler is better when it meets the brief.
+6. Check reuse, simplicity, robustness, scalability and long-term maintainability in the context of
+   the whole product, not just the diff. Duplication is justified only if sharing would add
+   unnecessary coupling or complexity between parts that change independently. Do not reward extra
+   code; simpler is better when it meets the brief.
 
 ## Severity
 

@@ -2,14 +2,14 @@
 
 The user's request is often a stream of thought. Before any plan or rubric, turn it into
 `brief.md` in the run folder. The confirmed brief, not the raw request, is the contract: it seeds
-the rubric's task criteria, the plan, and the evaluator's packet. `raw.md` keeps the original.
+the rubric's task criteria, the plan, and the scoring packet. `raw.md` keeps the original.
 
 ## Rules
 
 - **Nothing asked for is dropped or deferred.** Every ask in `raw.md` becomes a requirement `R-n`
   that maps to at least one acceptance criterion. The script checks the mapping.
-- **Add what a senior engineer would add** even if unstated: error handling, edge cases, tests,
-  docs, migration, observability, accessibility for documents. Mark these `(added)`; the user may
+- **Propose what a senior practitioner would add** for this particular task and profession,
+  including relevant risks, edge cases and verification. Mark these `(added)`; the user may
   reject them.
 - **Every acceptance criterion is testable**: a condition someone can check, plus `Verify:` saying
   how. Words like fast, robust, secure, simple, user-friendly need a number or a concrete test.
@@ -62,7 +62,7 @@ The section names and line forms below are checked by `STAKES check-brief`.
 1. `STAKES check-brief --run <id>`; fix every error it reports.
 2. A `reviewer` with the role "blind spots" compares `raw.md` with `brief.md`: anything dropped,
    anything weakened, anything a senior engineer would add.
-3. Show the user the full brief. Ask them to confirm or edit it, accept or reject each `(added)`
-   item, and answer each blocking question. Write their answers into the brief.
-4. `STAKES confirm-brief --run <id>`. Once attempts start the brief is fixed; a changed requirement
-   then needs a new run, so scores stay comparable.
+3. Present the brief and proposed `(added)` items with the reviewed plan for user approval. Ask
+   the user to resolve blocking questions and record their answers.
+4. After approval, `STAKES confirm-brief --run <id>` and confirm the plan. Once attempts start the
+   brief is fixed; a changed requirement needs a new run, so scores stay comparable.

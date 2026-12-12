@@ -57,6 +57,15 @@ BRIEF = """# Brief: hello
 - (blocking) Which greeting? Answer: hello
 """
 
+PLAN = """# Plan
+## Summary
+Implement the agreed greeting.
+## Detailed Plan
+Implement AC-1 and AC-2 and run their checks.
+## Independent Review
+The reviewer checked the whole plan; no unresolved findings.
+"""
+
 
 def criterion(cid, level="A", weight=1, **extra):
     c = {"id": cid, "title": cid, "level": level, "weight": weight, "anchors": {"0": "bad", "7": "good"}}
@@ -102,19 +111,34 @@ class PluginTest(unittest.TestCase):
             code = stakes_run.main(list(args))
         return code, out.getvalue(), err.getvalue()
 
-    def new_run(self, session="s1", work_type="code"):
+    def new_run(self, session="s1", work_type="code", legacy=True, profile="Principal software engineer"):
         task = self.tmp / "task.md"
         task.write_text("print hello, and handle a missing name")
         code, out, err = self.cli("--session", session, "new", "--task-file", str(task), "--description",
-                                  "hello script", "--work-type", work_type, "--cwd", str(self.repo))
+                                  "hello script", "--work-type", work_type, "--profile", profile,
+                                  "--cwd", str(self.repo))
         self.assertEqual(code, 0, err)
-        return json.loads(out)["run"]
+        run = json.loads(out)["run"]
+        if legacy:
+            run = state.update_run(run["id"], lambda r: r.update(workflow_version=1, max_attempts=3))
+        return run
 
-    def ready_run(self, criteria):
-        run = self.new_run()
+    def ready_run(self, criteria, legacy=True, profile="Principal software engineer", work_type="code"):
+        run = self.new_run(legacy=legacy, profile=profile, work_type=work_type)
         brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
         brief.confirm(run["id"], None)
-        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
+        state.write_json(rubric.rubric_path(run["id"]), {"work_type": work_type, "criteria": criteria})
+        if not legacy:
+            brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
+            brief.confirm_plan(run["id"], None)
+            path = rubric.rubric_path(run["id"])
+            original = path.read_text(encoding="utf-8")
+            modified = json.loads(original)
+            modified["criteria"][0]["weight"] = 2
+            state.write_json(path, modified)
+            with self.assertRaisesRegex(ValueError, "rubric changed after approval"):
+                scoring.preflight_checks(run["id"], None)
+            path.write_text(original, encoding="utf-8")
         scoring.preflight_checks(run["id"], None)
         rubric.lock(run["id"], None)
         return run
@@ -124,7 +148,8 @@ class PluginTest(unittest.TestCase):
         (Path(record["worktree"]) / "work.txt").write_text(change)
         n = scoring.attempt_done(run_id, None)["attempt"]
         scoring.run_checks(run_id, None)
-        state.write_json(scoring.packet_dir(run_id, n) / scoring.VERDICT, {"attempt": n, **verdict})
+        if record.get("workflow_version") != 2:
+            state.write_json(scoring.packet_dir(run_id, n) / scoring.VERDICT, {"attempt": n, **verdict})
         return scoring.score(run_id, None)
 
 
@@ -184,6 +209,22 @@ class BriefTest(unittest.TestCase):
 
 
 class RubricTest(PluginTest):
+    def test_new_rubric_rejects_model_judgment_and_instant_fail(self):
+        criteria = [criterion("review", "D", ac=["AC-1"]), criterion("checks", gate="instant")]
+        errors = "\n".join(rubric.validate({"criteria": criteria}, "code", ["AC-1"], human_assessment=True))
+        self.assertIn("not an LLM judgment", errors)
+        self.assertIn("instant gates are not supported", errors)
+
+    def test_new_saved_rubrics_are_isolated_by_profile_and_type(self):
+        run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])],
+                             legacy=False, profile="UX researcher")
+        saved = rubric.save_general(run["id"])
+        self.assertEqual(saved, rubric.saved_path("code", "ux researcher"))
+        self.assertNotEqual(saved, rubric.saved_path("code", "attorney"))
+        self.assertNotEqual(saved, rubric.saved_path("document", "UX researcher"))
+        self.assertNotEqual(rubric.saved_path("document", "A/B"), rubric.saved_path("document", "A B"))
+        self.assertEqual(json.loads(saved.read_text())["profile"], "UX researcher")
+
     def test_preflight_reports_baseline_failures_without_touching_worktree_or_scoring(self):
         run = self.new_run()
         brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
@@ -312,6 +353,102 @@ class ScoringTest(PluginTest):
 
 
 class AttemptLoopTest(PluginTest):
+    def test_new_run_requires_a_reviewed_approved_plan_and_freezes_it(self):
+        run = self.new_run(legacy=False, profile="UX researcher")
+        self.assertEqual((run["profile"], run["max_attempts"]), ("UX researcher", 2))
+        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
+        brief.confirm(run["id"], None)
+        state.write_json(rubric.rubric_path(run["id"]),
+                         {"criteria": [criterion("acs", ac=["AC-1", "AC-2"])]})
+        with self.assertRaises((ValueError, FileNotFoundError)):
+            scoring.preflight_checks(run["id"], None)
+        (Path(run["worktree"]) / "work.txt").write_text("premature implementation")
+        brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "before plan approval"):
+            brief.confirm_plan(run["id"], None)
+        (Path(run["worktree"]) / "work.txt").unlink()
+        brief.plan_path(run["id"]).write_text(PLAN.replace("## Independent Review", "## Notes"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Independent Review"):
+            brief.confirm_plan(run["id"], None)
+        brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
+        brief.confirm_plan(run["id"], None)
+        scoring.preflight_checks(run["id"], None)
+        rubric.lock(run["id"], None)
+        brief.plan_path(run["id"]).write_text(PLAN + "\nChanged approach.", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "plan"):
+            scoring.attempt_done(run["id"], None)
+        brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
+        scoring.attempt_done(run["id"], None)
+        brief.plan_path(run["id"]).write_text(PLAN + "\nChanged approach.", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "new run"):
+            brief.confirm_plan(run["id"], None)
+        with self.assertRaisesRegex(ValueError, "plan"):
+            scoring.run_checks(run["id"], None)
+
+    def test_new_workflow_requires_human_assessment_and_never_uses_llm_verdict(self):
+        run = self.ready_run([criterion("tests", ac=["AC-1"]),
+                              criterion("quality", "H", ac=["AC-2"])], legacy=False)
+        n = scoring.attempt_done(run["id"], None)["attempt"]
+        scoring.run_checks(run["id"], None)
+        state.write_json(scoring.packet_dir(run["id"], n) / scoring.VERDICT,
+                         {"attempt": n, "scores": {"quality": {"score": 7}}})
+        with self.assertRaisesRegex(ValueError, "human assessment required"):
+            scoring.score(run["id"], None)
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            scoring.record_assessment(run["id"], "quality", 7, " ", None)
+        with self.assertRaisesRegex(ValueError, "not a human"):
+            scoring.record_assessment(run["id"], "tests", 7, "Evidence", None)
+        code, _, error = self.cli("assess", "--run", run["id"], "--criterion", "quality",
+                                  "--score", "6", "--evidence", "Reviewed the result")
+        self.assertEqual(code, 0, error)
+        result = scoring.score(run["id"], None)
+        self.assertEqual(result["decision"], "retained")
+        self.assertEqual(result["human_assessments"]["quality"]["evidence"], "Reviewed the result")
+        self.assertEqual(result["criteria"][1]["source"], "human")
+
+    def test_new_workflow_allows_one_correction_even_if_human_assessment_fails(self):
+        run = self.ready_run([criterion("tests", ac=["AC-1"]),
+                              criterion("quality", "H", ac=["AC-2"])], legacy=False)
+        for expected in ("continue", "fired"):
+            n = scoring.attempt_done(run["id"], None)["attempt"]
+            scoring.run_checks(run["id"], None)
+            scoring.record_assessment(run["id"], "quality", 5, "Does not satisfy the bar", None)
+            result = scoring.score(run["id"], None)
+            self.assertEqual(result["decision"], expected)
+        self.assertEqual(n, 2)
+
+    def test_failed_checks_allow_correction_without_pretending_human_review_occurred(self):
+        check = python_command("import pathlib, sys; sys.exit(not pathlib.Path('work.txt').exists())")
+        run = self.ready_run([criterion("tests", ac=["AC-1"], check=check),
+                              criterion("quality", "H", ac=["AC-2"])], legacy=False)
+        scoring.attempt_done(run["id"], None)
+        scoring.run_checks(run["id"], None)
+        first = scoring.score(run["id"], None)
+        self.assertEqual((first["decision"], first["unassessed"]), ("continue", ["quality"]))
+        (Path(run["worktree"]) / "work.txt").write_text("fixed")
+        scoring.attempt_done(run["id"], None)
+        scoring.run_checks(run["id"], None)
+        with self.assertRaisesRegex(ValueError, "human assessment required"):
+            scoring.score(run["id"], None)
+        scoring.record_assessment(run["id"], "quality", 7, "Reviewed", None)
+        self.assertEqual(scoring.score(run["id"], None)["decision"], "retained")
+
+    def test_document_workflow_uses_role_rubric_and_cli_human_assessment(self):
+        run = self.ready_run([criterion("completeness", ac=["AC-1"]),
+                              criterion("professional-quality", "H", ac=["AC-2"])],
+                             legacy=False, profile="Contract attorney", work_type="document")
+        self.assertEqual(state.get_run(run["id"])["profile"], "Contract attorney")
+        self.assertEqual(self.cli("attempt-done", "--run", run["id"])[0], 0)
+        self.assertEqual(self.cli("run-checks", "--run", run["id"])[0], 0)
+        code, _, error = self.cli("score", "--run", run["id"])
+        self.assertEqual(code, 1)
+        self.assertIn("human assessment required", error)
+        self.assertEqual(self.cli("assess", "--run", run["id"], "--criterion", "professional-quality",
+                                  "--score", "7", "--evidence", "Reviewed supporting evidence")[0], 0)
+        code, out, error = self.cli("score", "--run", run["id"])
+        self.assertEqual(code, 0, error)
+        self.assertEqual(json.loads(out)["decision"], "retained")
+
     def test_worse_attempt_is_reset_to_best_and_third_miss_is_fired(self):
         run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"]),
                               criterion("design", "D", 1)])
@@ -547,6 +684,13 @@ class GuardTest(PluginTest):
 
 
 class MemoryTest(PluginTest):
+    def test_check_lessons_persist_without_mislabeling_them_as_evaluator_judgment(self):
+        memory.add("Check edge cases", "checks", "github.com/owner/repo")
+        memory.add("Keep compatibility", "human", "github.com/owner/repo")
+        self.assertEqual([source for source, _, _ in memory.lessons(memory.file_for("github.com/owner/repo"))],
+                         ["human", "checks"])
+        self.assertIn("[checks] Check edge cases", memory.show("github.com/owner/repo"))
+
     def test_human_lessons_rank_first_duplicates_are_dropped_and_index_points_to_files(self):
         memory.add("Evaluator lesson", "evaluator", "github.com/owner/repo")
         memory.add("Human lesson", "human", "github.com/owner/repo")
@@ -556,6 +700,26 @@ class MemoryTest(PluginTest):
         shown = memory.show("github.com/owner/repo")
         self.assertIn("projects/github-com-owner-repo.md (2 lessons, 1 from you)", shown)
         self.assertLess(shown.index("Human lesson"), shown.index("Evaluator lesson"))
+
+    def test_human_confirmation_promotes_an_evaluator_lesson_and_cannot_be_downgraded(self):
+        repo = "github.com/owner/repo"
+        memory.add("preserve offline support", "evaluator", repo)
+        memory.add("Preserve offline support", "human", repo)
+        memory.add("preserve offline support", "evaluator", repo)
+
+        self.assertEqual([(source, text) for source, _, text in memory.lessons(memory.file_for(repo))],
+                         [("human", "Preserve offline support")])
+        shown = memory.show(repo)
+        self.assertIn("projects/github-com-owner-repo.md (1 lessons, 1 from you)", shown)
+        self.assertIn("[human] Preserve offline support", shown)
+
+    def test_general_human_feedback_is_shown_before_project_evaluator_lessons(self):
+        repo = "github.com/owner/repo"
+        memory.add("Keep public API behavior stable", "human", None)
+        memory.add("Remove the old API", "evaluator", repo)
+        shown = memory.show(repo)
+        self.assertLess(shown.index("Keep public API behavior stable"), shown.index("Remove the old API"))
+        self.assertEqual(memory.show(None).count("Keep public API behavior stable"), 1)
 
     def test_project_lesson_outside_a_repo_is_an_error(self):
         code, _, err = self.cli("memory-add", "--lesson", "x", "--source", "human", "--scope", "project",

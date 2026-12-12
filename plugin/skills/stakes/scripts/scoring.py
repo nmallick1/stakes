@@ -1,8 +1,6 @@
-"""Attempts, code checks, and the verdict. Code decides the outcome; the doer never does.
+"""Attempt snapshots, automated checks, human assessments and deterministic verdicts.
 
-Thresholds match the Python prototype (stakes/consequences.py, stakes/checks/judge.py):
-retained when the weighted goodness is at least 0.75, no criterion is below 0.3, no gate fired,
-and no open finding is above nit severity.
+Legacy runs preserve the prototype's evaluator-based scoring and thresholds.
 """
 from __future__ import annotations
 
@@ -17,7 +15,7 @@ from pathlib import Path
 import proctree
 import rubric as rubrics
 import state
-from brief import brief_path
+from brief import brief_path, verify_plan
 from runs import StakesError, git
 
 SCALE_MAX = 7
@@ -123,9 +121,11 @@ def preflight_checks(run_id: str, session: str | None) -> dict:
         record = state.get_run(run_id)
         if not record.get("brief_hash") or record.get("pending") or record["attempt"]:
             raise StakesError("preflight requires a confirmed brief and no started attempts")
+        verify_plan(record)
         rubric = rubrics.load(run_id)
         errors = rubrics.validate(rubric, record["work_type"],
-                                  rubrics.acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")))
+                                  rubrics.acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")),
+                                  record.get("workflow_version") == 2)
         if errors:
             raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
         for criterion in rubric["criteria"]:
@@ -206,6 +206,69 @@ def _int_score(value, where: str) -> int:
     return value
 
 
+def record_assessment(run_id: str, criterion: str, score_value: int, evidence: str,
+                      session: str | None) -> dict:
+    """Record the user's assessment of an unautomatable criterion for this snapshot."""
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        n = record.get("pending")
+        if record.get("workflow_version") != 2 or not n:
+            raise StakesError("no new-workflow attempt is waiting for human assessment")
+        rubric = rubrics.verify_locked(record)
+        _require_snapshot(record, n, {_snapshot(run_id, n)})
+        if not (packet_dir(run_id, n) / "checks.json").exists():
+            raise StakesError("run the automated checks before recording assessments")
+        if not any(c["id"] == criterion and c["level"] == "H" for c in rubric["criteria"]):
+            raise ValueError(f"{criterion}: not a human-assessed criterion")
+        _int_score(score_value, criterion)
+        if not evidence.strip():
+            raise ValueError("human assessment needs evidence or a reason")
+        path = packet_dir(run_id, n) / "human-assessments.json"
+        assessments = state.read_json(path, {})
+        assessments[criterion] = {"score": score_value, "evidence": evidence.strip()}
+        state.write_json(path, assessments)
+        state.update_run(run_id, lambda r: state.remember_session(r, session))
+        return {"attempt": n, "criterion": criterion, **assessments[criterion]}
+
+
+def evaluate_measured(rubric: dict, checks: list[dict], assessments: dict) -> dict:
+    """Score only automated checks and explicit human assessments, never model judgment."""
+    by_check = {c["id"]: c for c in checks}
+    rows, missing = [], []
+    for c in rubric["criteria"]:
+        if c["level"] in rubrics.CODE_LEVELS:
+            if c["id"] not in by_check:
+                raise ValueError(f"no check result for {c['id']}; run run-checks")
+            value, source = (7 if by_check[c["id"]]["passed"] else 0), "code"
+        elif c["level"] == "H":
+            assessment = assessments.get(c["id"])
+            if assessment is None:
+                value, source = None, "unassessed"
+                missing.append(c["id"])
+            else:
+                value = _int_score(assessment.get("score"), c["id"])
+                if not str(assessment.get("evidence", "")).strip():
+                    raise ValueError(f"{c['id']}: human assessment needs evidence")
+                source = "human"
+        else:
+            raise ValueError(f"{c['id']}: LLM-judged criteria are not supported for new runs")
+        rows.append({"id": c["id"], "level": c["level"], "weight": c["weight"],
+                     "score": value, "source": source})
+    failed_checks = [r for r in rows if r["source"] == "code" and r["score"] == 0]
+    if missing and not failed_checks:
+        raise ValueError("human assessment required before scoring: " + ", ".join(missing))
+    weight = sum(r["weight"] for r in rows)
+    overall = sum(r["weight"] * (r["score"] or 0) for r in rows) / weight / SCALE_MAX
+    code = [r for r in rows if r["source"] == "code"]
+    code_score = (sum(r["weight"] * r["score"] for r in code) / sum(r["weight"] for r in code)
+                  if code else None)
+    return {"criteria": rows, "findings": [], "blocking_findings": len(failed_checks),
+            "notes": [], "overall": round(overall, 4), "reward": round(overall, 4),
+            "gate": 0, "code_score": None if code_score is None else round(code_score, 2),
+            "judged_score": None, "human_assessments": assessments, "unassessed": missing,
+            "retained": not missing and not failed_checks and all(r["score"] >= 6 for r in rows)}
+
+
 def evaluate(rubric: dict, checks: list[dict], verdict: dict) -> dict:
     """Pure scoring: combine code check results with the evaluator's judged scores and findings."""
     by_check = {c["id"]: c for c in checks}
@@ -275,19 +338,27 @@ def score(run_id: str, session: str | None) -> dict:
         if not n:
             raise StakesError("no attempt is waiting for a verdict")
         rubric = rubrics.verify_locked(record)
-        verdict_file = packet_dir(run_id, n) / VERDICT
-        if not verdict_file.exists():
-            raise StakesError(f"the evaluator has not written {verdict_file}")
-        try:
-            verdict = json.loads(verdict_file.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"{verdict_file} is not valid JSON: {exc}") from exc
-        if verdict.get("attempt") != n:
-            raise ValueError(f"verdict is for attempt {verdict.get('attempt')}, expected {n}")
+        verdict = {}
+        if record.get("workflow_version") != 2:
+            verdict_file = packet_dir(run_id, n) / VERDICT
+            if not verdict_file.exists():
+                raise StakesError(f"the evaluator has not written {verdict_file}")
+            try:
+                verdict = json.loads(verdict_file.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{verdict_file} is not valid JSON: {exc}") from exc
+            if verdict.get("attempt") != n:
+                raise ValueError(f"verdict is for attempt {verdict.get('attempt')}, expected {n}")
         checks = state.read_json(packet_dir(run_id, n) / "checks.json", None)
         if checks is None and any(c["level"] in rubrics.CODE_LEVELS for c in rubric["criteria"]):
             raise StakesError("checks have not run for this attempt; run run-checks")
-        result = evaluate(rubric, checks or [], verdict)
+        if record.get("workflow_version") == 2:
+            if checks is None:
+                raise StakesError("checks have not run for this attempt; run run-checks")
+            assessments = state.read_json(packet_dir(run_id, n) / "human-assessments.json", {})
+            result = evaluate_measured(rubric, checks, assessments)
+        else:
+            result = evaluate(rubric, checks or [], verdict)
 
         best, best_rank = record.get("best_attempt"), record.get("best_rank")
         if best is None or rank(result) >= best_rank:  # a tie goes to the newer, cumulative attempt

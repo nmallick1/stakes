@@ -1,7 +1,7 @@
 {
   "name": "stakes",
-  "description": "An agent that works as if its job depends on it: restates your request as a checkable brief, plans, works in a separate Git worktree, and is scored 0-7 by an independent evaluator against a locked, code-first rubric for up to three attempts. Never pushes or opens PRs.",
-  "version": "0.1.0",
+  "description": "A task-specific professional on a PIP prepares a reviewed plan for your approval and delivers work in up to two attempts, scored with automated checks and human assessments against a standards-based rubric. Never publishes.",
+  "version": "0.2.0",
   "author": { "name": "Nazeef Mallick", "url": "https://github.com/nmallick1" },
   "homepage": "https://github.com/nmallick1/stakes",
   "repository": "https://github.com/nmallick1/stakes",
