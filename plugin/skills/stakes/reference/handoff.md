@@ -9,21 +9,33 @@ Write these files in `paths.handoff`:
   human assessments and evidence, and any remaining failures or unassessed criteria. Say what the
   checks cannot establish; do not present them as a guarantee of overall quality. If fired, say so
   plainly at the top. For legacy runs, report code and judged scores separately.
-- `pr-description.md`: a ready-to-paste pull request description. Include what changed and why; how
-  each acceptance criterion is met and verified (AC-n → test or section); risks and rollback; and
-  anything the reviewer should look at closely.
+- For a PR delivery, `pr-description.md` for one PR or a separate numbered PR description for
+  each. Each is ready to paste and explains its scope and purpose, acceptance criteria and
+  verification, risks, rollback, dependencies, and what reviewers should look at closely.
+- For other delivery units, prepare a concise, task-appropriate handoff for each unit: its purpose,
+  intended audience, deliverables and locations, acceptance criteria, evidence, dependencies,
+  verification, and any remaining limitations. Do not force a PR description onto non-PR work.
 - `review-guide.md`: the order to read the change in, the decisions and trade-offs (from the
   journal, minus private reasoning), and how to run the checks.
 
-If the work splits naturally into separate logical changes, say so in `review-guide.md` and list
-the commits for each. Do not create more branches unless the user asks.
+For a split, `review-guide.md` must list the units, their rationale, delivery order, dependencies,
+deliverables and locations, relevant commit ranges and correction commits, plus how to inspect
+and verify each unit. Include the whole-run verdict and make clear that it applies to the combined
+snapshot, not automatically to every individual unit. Verify each intermediate unit where feasible,
+and report any unverified unit or dependency rather than claiming it is independently ready.
+
+Groups may be committed on the same local branch; do not create extra branches merely to group
+work. Explain how the user can publish the planned sequence. A PR tracks its head branch: pushing
+more commits to an open PR's head updates that PR. Separate concurrent PRs against the same base
+need distinct heads; sequential follow-ups can reuse a branch only when the resulting diff contains
+the intended follow-up. Account for the project's merge method when describing later diffs.
 
 Then tell the user, briefly:
 
 1. the outcome, automated results, human assessments and any unmeasured quality;
 2. the branch (`stakes/<id>`) and worktree path, and the handoff folder;
 3. how to look at it: `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> diff <base>`;
-4. that publishing is theirs: push the branch and open the PR when they are happy;
+4. that delivery is theirs: review and publish the planned units when they are happy;
 5. that they can add their own feedback with `/stakes feedback <id> <lesson>` (shown with this run's
    actual ID). Their feedback takes precedence over evaluator lessons in future runs, without
    changing this run's verdict;

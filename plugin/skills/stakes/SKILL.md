@@ -93,8 +93,16 @@ Files on disk are the truth, not this conversation. After any break or context l
    identify any criteria requiring the user's assessment; never substitute an LLM judgment.
    Write `private/plan.md` with `## Summary`, `## Detailed Plan`, and `## Independent Review`.
    Include the full scope, deliverables, approach, alternatives, trade-offs, reuse, edge cases,
-   risks, checks and AC mapping. Get an independent `reviewer` to examine the whole plan, adjust
-   it, and record findings and resolutions under Independent Review. Re-review material changes.
+   risks, checks and AC mapping. For every task, consider whether one manageable unit or multiple
+   logically grouped units would improve delivery and review. Choose units appropriate to the
+   profession and task: for example, PRs for development, a research plan and findings report for
+   UX, a case analysis and supporting evidence for legal work, or an itinerary and reservation
+   details for travel planning. These are examples, not mandatory splits. Explain the choice; for
+   a split, identify each unit's purpose, deliverables, acceptance
+   criteria, dependencies, order and verification. Keep the whole requested scope in this run;
+   follow-up units are delivery groups, not permission to defer work. Get an independent `reviewer`
+   to examine the whole plan, including the proposed grouping, adjust it, and record findings and
+   resolutions under Independent Review. Re-review material changes.
    Present the summary first, followed by the detailed plan, rubric, and unresolved matters.
    Get the user's explicit approval before implementing or executing checks. Confirm the brief with
    `STAKES confirm-brief --run <id>`, then the approved plan with `STAKES confirm-plan --run <id>`.

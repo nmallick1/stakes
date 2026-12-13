@@ -5,7 +5,11 @@ rubric are fixed. Implement only after user approval, in the run's worktree, and
 entire agreed scope. If fixing a finding requires a different approach, stop and ask the user;
 start a new run for an approved changed plan rather than silently changing the contract.
 
-1. Follow the approved plan. Verify the work and snapshot it with `STAKES attempt-done --run <id>`.
+1. Follow the approved plan. Organize deliverables into the planned work units, with clear file or
+   section boundaries and logically grouped local commits where practical. Track the deliverables,
+   commit ranges and any correction commits needed for each unit. The units may share the run's
+   branch. Complete the whole scope before the run is scored. Verify the work and snapshot it with
+   `STAKES attempt-done --run <id>`.
 2. With the user's approval to run project code on the host, run `STAKES run-checks --run <id>`.
    Checks operate on the snapshot and reset the worktree after each check.
 3. If automated checks fail, run `STAKES score --run <id>` and use the failing checks to guide

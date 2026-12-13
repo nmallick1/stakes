@@ -353,6 +353,23 @@ class ScoringTest(PluginTest):
 
 
 class AttemptLoopTest(PluginTest):
+    def test_snapshot_preserves_grouped_commits_and_scores_the_combined_work(self):
+        run = self.ready_run([criterion("tests", ac=["AC-1", "AC-2"])], legacy=False)
+        worktree = Path(run["worktree"])
+        (worktree / "first.txt").write_text("first group")
+        self.git("add", "first.txt", cwd=worktree)
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first group", cwd=worktree)
+        (worktree / "second.txt").write_text("second group")
+
+        packet = Path(scoring.attempt_done(run["id"], None)["packet"])
+        commits = self.git("log", "--reverse", "--format=%s", f"{run['base']}..HEAD", cwd=worktree).splitlines()
+        self.assertEqual(commits, ["first group", f"stakes {run['id']}: attempt 1"])
+        diff = (packet / "diff.patch").read_text(encoding="utf-8")
+        self.assertIn("first.txt", diff)
+        self.assertIn("second.txt", diff)
+        scoring.run_checks(run["id"], None)
+        self.assertEqual(scoring.score(run["id"], None)["decision"], "retained")
+
     def test_new_run_requires_a_reviewed_approved_plan_and_freezes_it(self):
         run = self.new_run(legacy=False, profile="UX researcher")
         self.assertEqual((run["profile"], run["max_attempts"]), ("UX researcher", 2))

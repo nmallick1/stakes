@@ -61,14 +61,17 @@ package in this repo is the old prototype, not the way to use stakes.
 2. **Choose one accountable professional** for the main responsibilities, including a specialty or
    jurisdiction when relevant. Other specialists may review; you can override the choice.
 3. **Plan and review.** A reviewer independently examines the complete plan. You see the summary
-   first, then the details, brief and rubric, and approve them before implementation.
+   first, then the details, brief and rubric, and approve them before implementation. The plan
+   considers manageable work units appropriate to the task, such as PRs for development, a
+   research plan and findings report for UX, or itinerary and reservation details for travel.
 4. **Lock a rubric.** Reuse or draft criteria for this professional and deliverable, grounded in
    relevant, cited standards. Checks are approved and rehearsed before the rubric locks.
 5. **Work and evaluate.** Work starts from the project's committed `HEAD` in a separate local Git
    worktree. Automated checks run against the submitted snapshot. You assess any criteria that
    cannot genuinely be automated. The scorer allows one correction attempt, then retains or fires.
-6. **Hand off to you.** Local branches and review notes show the verdict, check results, human
-   assessments and remaining limitations. **stakes never pushes, opens PRs or merges; you publish.**
+6. **Hand off to you.** Local commits and review notes show the verdict, check results, human
+   assessments and remaining limitations. For multiple work units, they include the units and their
+   order and dependencies. **stakes never pushes, opens PRs or merges; you publish.**
 7. **Learn.** `/stakes feedback <id> <lesson>` saves your guidance for the repository in private
    Markdown memory. It applies only to that repository unless you say it applies everywhere, and it
    takes precedence over evaluator lessons.
