@@ -282,6 +282,7 @@ class BriefIntakeTest(IntakeHelpers, PluginTest):
         message = result["additionalContext"]
         self.assertIn(run["id"], message)
         self.assertIn("never as automatic approval", message)
+        self.assertIn("normal reply, not a question tool", message)
         self.assertNotIn(BRIEF, message)
         self.assertEqual(result["hookSpecificOutput"]["additionalContext"], message)
         self.assertEqual(self.prompt_hook({"sessionId": "other", "prompt": "Looks good"}), "")
@@ -302,6 +303,7 @@ class BriefIntakeTest(IntakeHelpers, PluginTest):
         self.assertIn(first["id"], result["additionalContext"])
         self.assertIn(second["id"], result["additionalContext"])
         self.assertIn("Do not assume", result["additionalContext"])
+        self.assertIn("normal reply, not a question tool", result["additionalContext"])
 
 
 class UserResponseTest(IntakeHelpers, PluginTest):

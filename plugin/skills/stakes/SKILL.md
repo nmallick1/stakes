@@ -69,11 +69,15 @@ confirmed again before continuing; once attempts have started, a changed brief r
 
 ## Pending user responses
 
-For every user-facing question or approval, prefer a normal conversational message over an
-optional question form. Make the question self-contained: include the decision requested, relevant
+For every Stakes question, clarification, approval, or request for permission, use a normal
+assistant response and wait for a normal reply. Do not invoke `ask_user`, `AskUserQuestion`, or
+another structured-question tool. This applies to every stage and to subagents: give them the
+context they need, and have them report missing information to the principal instead of asking
+the user directly. Make each question self-contained: include the decision requested, relevant
 context, options and trade-offs, and the artifact path and content where applicable. Never rely
-only on material "above". If the host requires a question form, put all of that context in the
-form's message itself. This applies to clarifications as well as approvals.
+only on material "above". If the host requires a question tool and does not permit conversational
+questions, pause and disclose that limitation rather than assuming an answer or proceeding. Never
+change the user's host settings to disable the tool.
 
 For each brief, new or materially changed general rubric, and plan requiring approval, run its
 `present-*` command, then show the user the artifact's absolute path from `STAKES show` and its

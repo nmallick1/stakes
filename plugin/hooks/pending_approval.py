@@ -35,12 +35,14 @@ def context(payload: dict) -> str | None:
         return ("This session has multiple Stakes requests awaiting a response: "
                 + ", ".join(f"{run_id} ({stage})" for run_id, stage in pending)
                 + ". Do not assume which run this message concerns; "
-                "use the conversation or clarify. An unrelated message or new /stakes request is not approval.")
+                "use the conversation or clarify in a normal reply, not a question tool. "
+                "An unrelated message or new /stakes request is not approval.")
     run_id, stage = pending[0]
     description = "is paused" if stage == "paused" else f"has a {stage} awaiting a response"
     return (f"Stakes run {run_id} {description} in this session. "
             "If this message concerns it, follow the stakes skill's pending user response instructions "
             "and use the run ID; interpret the message in context, never as automatic approval. "
+            "Ask any follow-up in a normal reply, not a question tool. "
             "An unrelated message or a new /stakes request is not approval.")
 
 

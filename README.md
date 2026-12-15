@@ -63,7 +63,9 @@ package in this repo is the old prototype, not the way to use stakes.
    before selecting a role. Reply normally in the same conversation; no new `/stakes` command is needed.
    The same applies to rubric and plan approvals and other questions. Stakes shows their contents
    and path before waiting. Where prompt hooks are supported, a session-scoped reminder restores
-   pending context.
+   pending context. Stakes does not use a structured question tool; questions and replies are
+   conversational. It does not change host settings; a host that mandates such a tool may prevent
+   Stakes from continuing.
 2. **Choose one accountable professional** for the main responsibilities, including a specialty or
    jurisdiction when relevant. Profiles are reusable; other specialists may review, and you can
    override the choice.
