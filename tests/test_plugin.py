@@ -200,6 +200,259 @@ class RunLifecycleTest(PluginTest):
             runs.resume(run["id"], None)
 
 
+class IntakeHelpers:
+    def start_intake(self):
+        task = self.tmp / "request.md"
+        task.write_text("print hello, and handle a missing name", encoding="utf-8")
+        code, out, err = self.cli("--session", "s1", "start", "--task-file", str(task),
+                                  "--description", "hello script", "--cwd", str(self.repo))
+        self.assertEqual(code, 0, err)
+        run = json.loads(out)["run"]
+        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
+        return run
+
+    def prompt_hook(self, payload):
+        return subprocess.run([sys.executable, str(PLUGIN / "hooks" / "pending_approval.py")],
+                              input=json.dumps(payload), capture_output=True, text=True, check=True).stdout
+
+
+class BriefIntakeTest(IntakeHelpers, PluginTest):
+    def test_presented_brief_waits_then_confirmation_continues_same_run(self):
+        run = self.start_intake()
+        self.assertIsNone(run["profile"])
+        self.assertIsNone(run["work_type"])
+        self.assertFalse(Path(run["worktree"]).exists())
+        with self.assertRaisesRegex(runs.StakesError, "confirm the current brief"):
+            runs.activate(run["id"], "Software engineer", "code", None)
+        code, out, err = self.cli("--session", "s1", "present-brief", "--run", run["id"])
+        self.assertEqual(code, 0, err)
+        shown = json.loads(out)
+        self.assertEqual(shown["run"]["status"], "paused")
+        self.assertEqual(shown["run"]["reason"], state.WAITING_BRIEF)
+        self.assertIn("normal reply", shown["next"])
+        later = subprocess.run(
+            [sys.executable, str(PLUGIN / "skills" / "stakes" / "scripts" / "stakes_run.py"),
+             "--session", "s2", "show", "--run", run["id"]],
+            cwd=self.repo, capture_output=True, text=True, check=True)
+        self.assertIn("normal reply", json.loads(later.stdout)["next"])
+        code, out, err = self.cli("--session", "s1", "confirm-brief", "--run", run["id"])
+        self.assertEqual(code, 0, err)
+        confirmed = json.loads(out)
+        self.assertEqual(confirmed["run"]["id"], run["id"])
+        self.assertEqual(confirmed["run"]["status"], "in_progress")
+        self.assertIn("choose the professional", confirmed["next"])
+        code, out, err = self.cli("--session", "s1", "activate", "--run", run["id"],
+                                  "--profile", "Software engineer", "--work-type", "code")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["run"]["profile"], "Software engineer")
+        self.assertFalse(Path(run["worktree"]).exists())
+
+    def test_changed_brief_requires_fresh_presentation_and_confirmation(self):
+        run = self.start_intake()
+        brief.present(run["id"], "s1")
+        path = brief.brief_path(run["id"])
+        path.write_text(BRIEF.replace("Under 30 lines", "Under 25 lines"), encoding="utf-8")
+        self.assertIn("changed", runs.next_step(state.get_run(run["id"])))
+        with self.assertRaisesRegex(ValueError, "present the current brief"):
+            brief.confirm(run["id"], None)
+        brief.present(run["id"], "s1")
+        brief.confirm(run["id"], "s1")
+        runs.activate(run["id"], "Software engineer", "code", "s1")
+        path.write_text(BRIEF, encoding="utf-8")
+        brief.present(run["id"], "s1")
+        self.assertEqual(state.get_run(run["id"])["status"], "paused")
+        brief.confirm(run["id"], "s1")
+        self.assertEqual(state.get_run(run["id"])["brief_hash"], brief.digest(BRIEF))
+
+    def test_unrelated_pause_cannot_be_confirmed_as_a_brief_reply(self):
+        run = self.start_intake()
+        brief.present(run["id"], None)
+        runs.pause(run["id"], "network down", None)
+        with self.assertRaisesRegex(ValueError, "resume the intake"):
+            brief.confirm(run["id"], None)
+        resumed = runs.resume(run["id"], None)
+        self.assertEqual(resumed["status"], "paused")
+        self.assertEqual(resumed["reason"], state.WAITING_BRIEF)
+        self.assertIn("normal reply", runs.next_step(resumed))
+
+    def test_prompt_hook_reminds_only_the_bound_session_and_never_approves(self):
+        run = self.start_intake()
+        brief.present(run["id"], "s1")
+        result = json.loads(self.prompt_hook({"session_id": "s1", "prompt": "Looks good"}))
+        message = result["additionalContext"]
+        self.assertIn(run["id"], message)
+        self.assertIn("never as automatic approval", message)
+        self.assertNotIn(BRIEF, message)
+        self.assertEqual(result["hookSpecificOutput"]["additionalContext"], message)
+        self.assertEqual(self.prompt_hook({"sessionId": "other", "prompt": "Looks good"}), "")
+        self.assertEqual(self.prompt_hook({"session_id": "s1", "agent_id": "child"}), "")
+        state.update_run(run["id"], lambda r: r.update(sessions="prefix-s1-suffix"))
+        self.assertEqual(self.prompt_hook({"session_id": "s1"}), "")
+        state.update_run(run["id"], lambda r: r.update(sessions=["s1"]))
+        self.assertIsNone(state.get_run(run["id"])["brief_hash"])
+        brief.confirm(run["id"], "s1")
+        self.assertEqual(self.prompt_hook({"session_id": "s1"}), "")
+
+    def test_prompt_hook_does_not_choose_between_multiple_pending_briefs(self):
+        first, second = self.start_intake(), self.start_intake()
+        brief.present(first["id"], "s1")
+        brief.present(second["id"], "s1")
+        result = json.loads(self.prompt_hook({"session_id": "s1", "prompt": "LGTM"}))
+        self.assertIn("multiple", result["additionalContext"])
+        self.assertIn(first["id"], result["additionalContext"])
+        self.assertIn(second["id"], result["additionalContext"])
+        self.assertIn("Do not assume", result["additionalContext"])
+
+
+class UserResponseTest(IntakeHelpers, PluginTest):
+    def prepared_intake(self):
+        run = self.start_intake()
+        brief.present(run["id"], "s1")
+        brief.confirm(run["id"], "s1")
+        runs.activate(run["id"], "Software engineer", "code", "s1")
+        criteria = [criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")]
+        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
+        return run
+
+    def test_rubric_presentation_is_bound_to_content_and_revisable(self):
+        run = self.prepared_intake()
+        run_id = run["id"]
+        with self.assertRaisesRegex(ValueError, "present the current rubric"):
+            rubric.approve(run_id, "s1")
+        code, out, err = self.cli("--session", "s1", "present-rubric", "--run", run_id)
+        self.assertEqual(code, 0, err)
+        shown = json.loads(out)
+        self.assertEqual(shown["paths"]["rubric"], str(rubric.rubric_path(run_id)))
+        self.assertEqual(shown["run"]["reason"], state.WAITING_RUBRIC)
+        self.assertIn("normal reply", shown["next"])
+        message = json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"]
+        self.assertIn(f"{run_id} has a rubric", message)
+        self.assertEqual(self.prompt_hook({"session_id": "other"}), "")
+        data = rubric.load(run_id)
+        data["criteria"][1]["weight"] = 2
+        state.write_json(rubric.rubric_path(run_id), data)
+        self.assertIn("changed", runs.next_step(state.get_run(run_id)))
+        with self.assertRaisesRegex(ValueError, "present the current rubric"):
+            rubric.approve(run_id, "s1")
+        rubric.present(run_id, "s1")
+        approved = rubric.approve(run_id, "s1")
+        self.assertEqual(approved["status"], "in_progress")
+        self.assertEqual(approved["rubric_approval_hash"], rubric.fingerprint(data, approved["brief_hash"]))
+
+    def test_saved_general_criteria_need_no_repeat_approval(self):
+        run = self.prepared_intake()
+        data = rubric.load(run["id"])
+        general = [{k: v for k, v in c.items() if k not in rubric.REPO_SPECIFIC}
+                   for c in data["criteria"] if not c.get("ac")]
+        state.write_json(rubric.saved_path("code", "Software engineer"), {"criteria": general})
+        approved = rubric.approve(run["id"], "s1")
+        self.assertEqual(approved["status"], "in_progress")
+        self.assertIsNone(approved["pending_approval"])
+
+    def test_plan_requires_presentation_and_changed_plan_cannot_be_confirmed(self):
+        run = self.prepared_intake()
+        run_id = run["id"]
+        rubric.present(run_id, "s1")
+        rubric.approve(run_id, "s1")
+        path = brief.plan_path(run_id)
+        path.write_text(PLAN, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "present the current plan"):
+            brief.confirm_plan(run_id, "s1")
+        code, out, err = self.cli("--session", "s1", "present-plan", "--run", run_id)
+        self.assertEqual(code, 0, err)
+        shown = json.loads(out)
+        self.assertEqual(shown["paths"]["plan"], str(path))
+        self.assertEqual(shown["run"]["reason"], state.WAITING_PLAN)
+        self.assertIn("normal reply", shown["next"])
+        path.write_text(PLAN + "\nAdditional detail.\n", encoding="utf-8")
+        self.assertIn("changed", runs.next_step(state.get_run(run_id)))
+        with self.assertRaisesRegex(ValueError, "present the current plan"):
+            brief.confirm_plan(run_id, "s1")
+        brief.present_plan(run_id, "s1")
+        confirmed = brief.confirm_plan(run_id, "s1")
+        self.assertEqual(confirmed["status"], "in_progress")
+        self.assertEqual(confirmed["plan_hash"], brief.digest(path.read_text(encoding="utf-8")))
+        self.assertFalse(Path(run["worktree"]).exists())
+
+    def test_questions_are_visible_resumable_and_bound_to_the_presented_text(self):
+        run = self.start_intake()
+        run_id = run["id"]
+        path = runs.question_path(run_id)
+        path.write_text("Which greeting? A: hello; B: welcome.", encoding="utf-8")
+        code, out, err = self.cli("--session", "s1", "present-question", "--run", run_id)
+        self.assertEqual(code, 0, err)
+        shown = json.loads(out)
+        self.assertEqual(shown["paths"]["question"], str(path))
+        self.assertEqual(shown["run"]["reason"], state.WAITING_QUESTION)
+        self.assertIn("question", json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"])
+        self.assertEqual(self.prompt_hook({"session_id": "s2"}), "")
+        path.write_text("Which greeting? A: hello; B: goodbye.", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "present the current question"):
+            runs.resolve_question(run_id, "s1")
+        runs.pause(run_id, "network down", "s1")
+        self.assertIn("is paused", json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"])
+        self.assertEqual(runs.resume(run_id, "s1")["reason"], state.WAITING_QUESTION)
+        runs.present_question(run_id, "s1")
+        self.assertEqual(runs.resolve_question(run_id, "s1")["status"], "in_progress")
+        self.assertEqual(self.prompt_hook({"session_id": "s1"}), "")
+
+    def test_hook_does_not_choose_between_different_pending_stages(self):
+        first = self.prepared_intake()
+        second = self.start_intake()
+        rubric.present(first["id"], "s1")
+        runs.question_path(second["id"]).write_text("Choose an option.", encoding="utf-8")
+        runs.present_question(second["id"], "s1")
+        message = json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"]
+        self.assertIn(f"{first['id']} (rubric)", message)
+        self.assertIn(f"{second['id']} (question)", message)
+        self.assertIn("Do not assume", message)
+
+    def test_user_can_supersede_a_pending_rubric_to_change_the_brief(self):
+        run = self.prepared_intake()
+        run_id = run["id"]
+        rubric.present(run_id, "s1")
+        with self.assertRaisesRegex(ValueError, "rubric is awaiting"):
+            brief.present(run_id, "s1")
+        runs.dismiss_pending(run_id, "s1")
+        path = brief.brief_path(run_id)
+        path.write_text(BRIEF.replace("Under 30 lines", "Under 25 lines"), encoding="utf-8")
+        brief.present(run_id, "s1")
+        self.assertEqual(state.get_run(run_id)["reason"], state.WAITING_BRIEF)
+        brief.confirm(run_id, "s1")
+        self.assertIsNone(state.get_run(run_id)["rubric_approval_hash"])
+        with self.assertRaisesRegex(ValueError, "present the current rubric"):
+            rubric.approve(run_id, "s1")
+
+    def test_existing_run_can_present_and_confirm_a_brief(self):
+        run = self.new_run(version=3)
+        run_id = run["id"]
+        brief.brief_path(run_id).write_text(BRIEF, encoding="utf-8")
+        brief.present(run_id, "s1")
+        self.assertIn("brief", json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"])
+        self.assertEqual(brief.confirm(run_id, "s1")["status"], "in_progress")
+
+    def test_paused_question_blocks_preflight_and_attempt_checks(self):
+        criteria = [criterion("acs", ac=["AC-1", "AC-2"])]
+        run = self.ready_run(criteria, version=3)
+        run_id = run["id"]
+        runs.question_path(run_id).write_text("Run the checks?", encoding="utf-8")
+        runs.present_question(run_id, "s1")
+        with self.assertRaisesRegex(runs.StakesError, "run is paused"):
+            scoring.preflight_checks(run_id, "s1")
+        runs.resolve_question(run_id, "s1")
+        (Path(run["worktree"]) / "work.txt").write_text("work")
+        scoring.attempt_done(run_id, "s1")
+        runs.present_question(run_id, "s1")
+        with self.assertRaisesRegex(runs.StakesError, "run is paused"):
+            scoring.run_checks(run_id, "s1")
+        with self.assertRaisesRegex(runs.StakesError, "run is paused"):
+            scoring.attach_reviews(run_id, PEER_REPORTS, "s1")
+        with self.assertRaisesRegex(runs.StakesError, "run is paused"):
+            scoring.record_assessment(run_id, "acs", 7, "evidence", "s1")
+        with self.assertRaisesRegex(runs.StakesError, "run is paused"):
+            scoring.score(run_id, "s1")
+
+
 class ReviewedWorkflowTest(PluginTest):
     def test_approval_order_and_deferred_worktree(self):
         run = self.new_run(version=3)
@@ -305,6 +558,8 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertNotEqual(run["id"], restarted["id"])
         self.assertEqual(restarted["base"], run["base"])
         self.assertEqual(restarted["restarted_from"], run["id"])
+        self.assertIsNone(restarted["profile"])
+        self.assertEqual(restarted["suggested_profile"], run["profile"])
         self.assertEqual(state.get_run(run["id"])["status"], "fired")
         self.assertIn("Respect the user's preference", memory.show(restarted["repo"], restarted))
 

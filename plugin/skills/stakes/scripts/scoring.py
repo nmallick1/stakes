@@ -66,12 +66,16 @@ def _require_snapshot(record: dict, n: int, allowed_heads: set[str]) -> None:
             f"attempt-done belong to the next attempt: stash or discard them, then rerun this step.")
 
 
+def _require_running(record: dict) -> None:
+    if record["status"] != "in_progress":
+        raise StakesError(f"run is {record['status']}")
+
+
 def attempt_done(run_id: str, session: str | None) -> dict:
     """Snapshot the worktree as the next attempt and build the evaluator's evidence packet."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
-        if record["status"] != "in_progress":
-            raise StakesError(f"run is {record['status']}")
+        _require_running(record)
         if record.get("pending"):
             raise StakesError(f"attempt {record['pending']} is waiting for its verdict; score it first")
         if record["attempt"] >= record["max_attempts"]:
@@ -121,6 +125,7 @@ def preflight_checks(run_id: str, session: str | None) -> dict:
     """Rehearse checks on an isolated base worktree without scoring the expected failures."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
+        _require_running(record)
         if not record.get("brief_hash") or record.get("pending") or record["attempt"]:
             raise StakesError("preflight requires a confirmed brief and no started attempts")
         verify_plan(record)
@@ -185,6 +190,7 @@ def run_checks(run_id: str, session: str | None) -> dict:
     """
     with state.run_operation(run_id):
         record = state.get_run(run_id)
+        _require_running(record)
         n = record.get("pending")
         if not n:
             raise StakesError("no attempt is waiting for checks; run attempt-done first")
@@ -213,6 +219,7 @@ def attach_reviews(run_id: str, reviews: dict, session: str | None) -> dict:
     """Attach independent specialist reports for the current coding snapshot."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
+        _require_running(record)
         n = record.get("pending")
         if record.get("workflow_version") != 3 or record["work_type"] != "code" or not n:
             raise StakesError("no reviewed coding attempt is waiting for specialist reports")
@@ -241,6 +248,7 @@ def record_assessment(run_id: str, criterion: str, score_value: int, evidence: s
     """Record the user's assessment of an unautomatable criterion for this snapshot."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
+        _require_running(record)
         n = record.get("pending")
         if record.get("workflow_version") != 2 or not n:
             raise StakesError("no new-workflow attempt is waiting for human assessment")
@@ -434,6 +442,7 @@ def score(run_id: str, session: str | None) -> dict:
     """Score the evaluator's verdict.json in the pending attempt's packet and decide the outcome."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
+        _require_running(record)
         n = record.get("pending")
         if not n:
             raise StakesError("no attempt is waiting for a verdict")

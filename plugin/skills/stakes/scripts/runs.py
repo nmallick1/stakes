@@ -61,11 +61,25 @@ def new_run(task: str, description: str, work_type: str, cwd: str | Path, sessio
             profile: str, *, base_override: str | None = None, restarted_from: str | None = None) -> dict:
     if work_type not in WORK_TYPES:
         raise StakesError(f"work type must be one of {', '.join(WORK_TYPES)}")
-    if not task.strip():
-        raise StakesError("the task is empty")
     profile = " ".join(profile.split())
     if not profile:
         raise StakesError("select one accountable professional profile")
+    return _create_run(task, description, work_type, cwd, session, profile,
+                       base_override=base_override, restarted_from=restarted_from)
+
+
+def start(task: str, description: str, cwd: str | Path, session: str | None, *,
+          base_override: str | None = None, restarted_from: str | None = None) -> dict:
+    """Create an intake without choosing a profile or creating a worktree."""
+    return _create_run(task, description, None, cwd, session, None, base_override=base_override,
+                       restarted_from=restarted_from, intake=True)
+
+
+def _create_run(task: str, description: str, work_type: str | None, cwd: str | Path, session: str | None,
+                profile: str | None, *, base_override: str | None = None,
+                restarted_from: str | None = None, intake: bool = False) -> dict:
+    if not task.strip():
+        raise StakesError("the task is empty")
     root = repo_root(cwd)
     base = git("rev-parse", f"{base_override or 'HEAD'}^{{commit}}", cwd=root)
     run_id = _new_id(state.load_registry())
@@ -80,6 +94,7 @@ def new_run(task: str, description: str, work_type: str, cwd: str | Path, sessio
     record = {
         "id": run_id, "description": description.strip()[:120], "work_type": work_type,
         "workflow_version": 3, "profile": profile, "restarted_from": restarted_from,
+        "intake": intake, "pending_approval": None, "brief_presented_hash": None,
         "repo": repo_key(root), "repo_path": str(root), "worktree": str(worktree), "branch": branch,
         "base": base, "status": "in_progress", "reason": "", "attempt": 0, "max_attempts": MAX_ATTEMPTS,
         "pending": None, "best_attempt": None, "best_rank": None, "last_decision": None,
@@ -89,6 +104,29 @@ def new_run(task: str, description: str, work_type: str, cwd: str | Path, sessio
     }
     state.add_run(record)
     return record
+
+
+def activate(run_id: str, profile: str, work_type: str, session: str | None) -> dict:
+    """Select the professional only after the presented brief has been confirmed."""
+    import brief
+    profile = " ".join(profile.split())
+    if not profile:
+        raise StakesError("select one accountable professional profile")
+    if work_type not in WORK_TYPES:
+        raise StakesError(f"work type must be one of {', '.join(WORK_TYPES)}")
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        if not record.get("intake") or record["status"] != "in_progress":
+            raise StakesError("this run is not an active intake")
+        text = brief.brief_path(run_id).read_text(encoding="utf-8")
+        if not record.get("brief_hash") or brief.digest(text) != record["brief_hash"]:
+            raise StakesError("confirm the current brief before choosing a professional")
+        if record.get("profile") or record.get("work_type"):
+            raise StakesError("this intake already has a professional and work type")
+        def change(r: dict) -> None:
+            r["profile"], r["work_type"] = profile, work_type
+            state.remember_session(r, session)
+        return state.update_run(run_id, change)
 
 
 def ensure_worktree(record: dict) -> None:
@@ -112,8 +150,12 @@ def restart(run_id: str, session: str | None) -> dict:
     profile = previous.get("profile")
     if not profile:
         raise StakesError("legacy run has no professional profile; start a new run with one")
-    return new_run(task, previous["description"], previous["work_type"], previous["repo_path"], session,
-                   profile, base_override=previous["base"], restarted_from=run_id)
+    record = start(task, previous["description"], previous["repo_path"], session,
+                   base_override=previous["base"], restarted_from=run_id)
+    def remember_suggestion(r: dict) -> None:
+        r["suggested_profile"] = profile
+        r["suggested_work_type"] = previous["work_type"]
+    return state.update_run(record["id"], remember_suggestion)
 
 
 def touch(run_id: str, session: str | None) -> dict:
@@ -154,16 +196,69 @@ def pause(run_id: str, reason: str, session: str | None) -> dict:
             raise StakesError(f"run {run_id} is {r['status']}; only active runs can pause")
         r["status"], r["reason"] = "paused", reason.strip()
         state.remember_session(r, session)
-    return state.update_run(run_id, change)
+    with state.run_operation(run_id):
+        return state.update_run(run_id, change)
+
+
+def question_path(run_id: str) -> Path:
+    return state.run_dir(run_id) / "private" / "question.md"
+
+
+def present_question(run_id: str, session: str | None) -> dict:
+    import brief
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        state.require_presentable(record, "question")
+        text = question_path(run_id).read_text(encoding="utf-8")
+        if not text.strip():
+            raise ValueError("write the question and its context before presenting it")
+        def change(r: dict) -> None:
+            state.wait_for_approval(r, "question", brief.digest(text))
+            state.remember_session(r, session)
+        return state.update_run(run_id, change)
+
+
+def resolve_question(run_id: str, session: str | None) -> dict:
+    import brief
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        if state.pending_approval(record) != "question":
+            raise ValueError("no question is awaiting a response")
+        value = brief.digest(question_path(run_id).read_text(encoding="utf-8"))
+        def change(r: dict) -> None:
+            state.finish_approval(r, "question", value, required=True)
+            state.remember_session(r, session)
+        return state.update_run(run_id, change)
+
+
+def dismiss_pending(run_id: str, session: str | None) -> dict:
+    """Leave a pending interaction without approving it, so a different stage can be revised."""
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        stage = state.pending_approval(record)
+        if not stage:
+            raise ValueError("no response is pending")
+        state.require_presentable(record, stage)
+        def change(r: dict) -> None:
+            r[f"{stage}_presented_hash"] = None
+            r["pending_approval"] = None
+            r["status"], r["reason"] = "in_progress", ""
+            state.remember_session(r, session)
+        return state.update_run(run_id, change)
 
 
 def resume(run_id: str, session: str | None) -> dict:
     def change(r: dict) -> None:
         if r["status"] not in state.ACTIVE:
             raise StakesError(f"run {run_id} is {r['status']} and cannot resume")
-        r["status"], r["reason"] = "in_progress", ""
+        pending = state.pending_approval(r)
+        if pending:
+            r["status"], r["reason"] = "paused", state.WAITING_APPROVAL[pending]
+        else:
+            r["status"], r["reason"] = "in_progress", ""
         state.remember_session(r, session)
-    return state.update_run(run_id, change)
+    with state.run_operation(run_id):
+        return state.update_run(run_id, change)
 
 
 def accept_gaps(run_id: str, gaps: list[str], session: str | None) -> dict:
@@ -178,10 +273,34 @@ def next_step(record: dict) -> str:
     folder = state.run_dir(record["id"])
     if record["status"] not in state.ACTIVE:
         return f"run is {record['status']}; nothing to do"
-    if record["status"] == "paused":
+    pending = state.pending_approval(record)
+    if record["status"] == "paused" and (not pending or record.get("reason") != state.WAITING_APPROVAL[pending]):
         return f"paused: {record['reason']}. Resolve it, then `resume`."
+    if pending:
+        import brief
+        try:
+            if pending == "brief":
+                current = brief.digest(brief.brief_path(record["id"]).read_text(encoding="utf-8"))
+            elif pending == "question":
+                current = brief.digest(question_path(record["id"]).read_text(encoding="utf-8"))
+            elif pending == "rubric":
+                import rubric
+                current = rubric.fingerprint(rubric.load(record["id"]), record["brief_hash"])
+                if brief.digest(brief.brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:
+                    current = None
+            else:
+                current = brief.plan_presentation_fingerprint(record)
+                if brief.digest(brief.brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:
+                    current = None
+            if current == record.get(f"{pending}_presented_hash"):
+                return f"waiting for the user's response to the {pending}; a normal reply continues this run"
+        except (ValueError, FileNotFoundError, TypeError):
+            pass
+        return f"the presented {pending} or its inputs changed; review and present the updated {pending} before confirmation"
     if not record.get("brief_hash"):
         return "step 1: write brief.md, run check-brief, get the human's confirmation, then confirm-brief"
+    if record.get("intake") and (not record.get("profile") or not record.get("work_type")):
+        return "step 1: choose the professional and work type, then activate this confirmed intake"
     if record.get("workflow_version") == 3:
         import rubric
         try:

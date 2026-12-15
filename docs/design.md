@@ -2,8 +2,14 @@
 
 ## Revised workflow
 
-Workflow version 3 asks the user to confirm the brief before selecting a reusable professional
-profile. A separately reviewed rubric is approved before planning; an independent reviewer examines
+Workflow version 3 creates an intake before selecting a professional or creating a worktree. It
+records the presented brief, rubric, plan, or other question and pauses for a response; a normal reply
+in the same conversation continues the run. The assistant interprets the reply in context, while the
+script verifies that the current material still matches the presented version. A prompt hook reminds the bound
+session of a pending or paused run without treating the message as approval; on hosts without the
+hook, this depends on conversation context. Code cannot verify that a person saw or approved the
+material. A separately reviewed
+rubric is approved before planning; an independent reviewer examines
 the plan before the user approves it. Checks are rehearsed and the delivery worktree created after
 approval. Each run permits an initial attempt and one correction. Automated checks and an
 independent evaluator determine the verdict: only material concrete findings linked to agreed goals
@@ -14,6 +20,8 @@ maintainability. The script checks their presence and the verdict's structure, n
 truth of the reviewer's claims. Profile and task lessons supplement general and repository memory.
 A restart creates a new run at the original base; it does not copy previous work. Saved state from
 version 2 retains its human-assessment scoring; older runs retain their original evaluator scoring.
+Host limitations are disclosed without an acceptance prompt; a required step that cannot be
+performed still pauses the run.
 
 The v0.1 implementation and original proposal below are historical; they describe the earlier
 three-attempt, mixed-judgment workflow, not the revised behavior.
@@ -125,10 +133,9 @@ Docker. Attempts use one continuous session, with files on disk as the durable s
     VS Code, Codex and others as generated manifests.
   - Capability levels per tool, from a tested support table: **Full** (guard hook, evaluator
     isolation, subagents, cross-vendor evaluator, session ids, usage), **Partial**, **Skills only**.
-  - At run start stakes detects the tool and lists missing guarantees (e.g. "no guard hook: pushes are
-    not blocked"; "evaluator uses the same vendor"). Below Full it runs only after explicit user OK,
-    recorded in the run registry and shown in the verdict. It never claims a guarantee the tool
-    can't give.
+  - The earlier proposal called for detecting missing guarantees and requesting user acceptance.
+    The current flow instead discloses known limitations without asking for acceptance and pauses
+    when a required step cannot run. It never claims a guarantee the tool can't give.
   - Cross-vendor evaluator in single-vendor tools (e.g. Claude Code): call another vendor's model via
     its CLI if installed and approved; otherwise a fresh-context same-vendor evaluator, labeled weaker.
   - Session ids and usage are captured per tool where exposed; otherwise recorded as "unavailable".
@@ -264,7 +271,7 @@ Docker. Attempts use one continuous session, with files on disk as the durable s
   clearly disclosed as not sandboxed.
 - Human corrections persist in private memory; metrics distinguish measured, missing, and unavailable.
 - Each tool in the support table passes its acceptance cases at its stated level; generated adapters
-  match the core (drift check); below-Full runs show the gap list and require recorded user OK.
+  match the core (drift check); relevant limitations are disclosed without an acceptance prompt.
 
 ## Review of the plan
 

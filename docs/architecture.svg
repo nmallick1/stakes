@@ -31,8 +31,8 @@
   <circle cx="94" cy="237" r="16" fill="#2563a6"/><text x="94" y="243" class="number">1</text>
   <text x="122" y="243" class="head">Request + context</text>
   <text x="88" y="275" class="body">Start /stakes in a Git repo.</text>
-  <text x="88" y="299" class="body">Capture every ask in a brief;</text>
-  <text x="88" y="323" class="body">get human confirmation first.</text>
+  <text x="88" y="299" class="body">Show brief; wait for approval.</text>
+  <text x="88" y="323" class="body">A normal reply continues.</text>
   <path d="M385 280 H420" class="line"/>
 
   <!-- Plan -->
@@ -142,10 +142,10 @@
   <path d="M510 1034 H585" class="line"/>
 
   <rect x="1090" y="958" width="420" height="152" rx="12" fill="#fff6e8" stroke="#efd5a8"/>
-  <text x="1112" y="991" class="head">Guard hook</text>
-  <text x="1112" y="1019" class="body">Blocks common publishing actions</text>
-  <text x="1112" y="1043" class="body">during active runs and binds sessions.</text>
-  <text x="1112" y="1067" class="body">Text-based guardrail, not a sandbox.</text>
+  <text x="1112" y="991" class="head">Hooks</text>
+  <text x="1112" y="1019" class="body">Guard blocks common publishing.</text>
+  <text x="1112" y="1043" class="body">Prompt hook recalls pending responses.</text>
+  <text x="1112" y="1067" class="body">Guardrail, not a sandbox.</text>
   <text x="1112" y="1091" class="small">Also confines the evaluator.</text>
   <path d="M1010 1034 H1085" class="line"/>
 

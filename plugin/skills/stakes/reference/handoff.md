@@ -12,7 +12,8 @@ Write these files in `paths.handoff`:
   packet location. Distinguish the final decision from the best attempt handed off
   when they differ. Say what the
   checks cannot establish; do not present them as a guarantee of overall quality. If fired, say so
-  plainly at the top. For legacy runs, report code and judged scores separately.
+  plainly at the top. Include relevant host limitations and identify unverified capabilities
+  without asking the user to accept them. For legacy runs, report code and judged scores separately.
 - For a PR delivery, `pr-description.md` for one PR or a separate numbered PR description for
   each. Each is ready to paste and explains its scope and purpose, acceptance criteria and
   verification, risks, rollback, dependencies, and what reviewers should look at closely.

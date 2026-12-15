@@ -19,6 +19,12 @@ else:
     import fcntl
 
 ACTIVE = ("in_progress", "paused")
+WAITING_BRIEF = "waiting for brief confirmation"
+WAITING_RUBRIC = "waiting for rubric approval"
+WAITING_PLAN = "waiting for plan approval"
+WAITING_QUESTION = "waiting for user response"
+WAITING_APPROVAL = {"brief": WAITING_BRIEF, "rubric": WAITING_RUBRIC, "plan": WAITING_PLAN,
+                    "question": WAITING_QUESTION}
 LOCK_TIMEOUT_S = 30.0
 SESSION_ENV = ("COPILOT_AGENT_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID")
 
@@ -156,6 +162,46 @@ def remember_session(record: dict, session: str | None) -> None:
     """Keep every session id that worked on the run, most recent first."""
     if session:
         record["sessions"] = [session] + [s for s in record.get("sessions", []) if s != session]
+
+
+def pending_approval(record: dict) -> str | None:
+    stage = record.get("pending_approval")
+    if stage in WAITING_APPROVAL:
+        return stage
+    if record.get("intake") and record.get("brief_presented_hash") and not record.get("brief_hash"):
+        return "brief"
+    return None
+
+
+def require_presentable(record: dict, stage: str) -> None:
+    pending = pending_approval(record)
+    if pending and pending != stage:
+        raise ValueError(f"the {pending} is awaiting a response")
+    if record["status"] != "in_progress" and not (
+            record["status"] == "paused" and record.get("reason") == WAITING_APPROVAL[stage]):
+        raise ValueError("resume the run before presenting this approval")
+
+
+def wait_for_approval(record: dict, stage: str, fingerprint: str) -> None:
+    record[f"{stage}_presented_hash"] = fingerprint
+    record["pending_approval"] = stage
+    record["status"], record["reason"] = "paused", WAITING_APPROVAL[stage]
+
+
+def finish_approval(record: dict, stage: str, fingerprint: str, *, required: bool = False) -> None:
+    pending = pending_approval(record)
+    if pending and pending != stage:
+        raise ValueError(f"the {pending} is awaiting a response")
+    if required or pending == stage:
+        if record.get(f"{stage}_presented_hash") != fingerprint:
+            raise ValueError(f"present the current {stage} before confirming it")
+    if record["status"] != "in_progress" and not (
+            record["status"] == "paused" and record.get("reason") == WAITING_APPROVAL[stage]):
+        raise ValueError(f"resume the {'intake' if stage == 'brief' else 'run'} before confirming its {stage}")
+    if pending == stage:
+        record["pending_approval"] = None
+        if record["status"] == "paused":
+            record["status"], record["reason"] = "in_progress", ""
 
 
 def norm_path(path: str | Path) -> str:

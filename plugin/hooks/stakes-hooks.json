@@ -1,5 +1,18 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "j=$(cat); for p in python3 python; do out=$(printf '%s' \"$j\" | \"$p\" \"${CLAUDE_PLUGIN_ROOT}/hooks/pending_approval.py\" 2>/dev/null) && { printf '%s' \"$out\"; exit 0; }; done; exit 0",
+            "windows": "$OutputEncoding = [Text.UTF8Encoding]::new($false); $j = [Console]::In.ReadToEnd(); $g = Join-Path $env:CLAUDE_PLUGIN_ROOT 'hooks/pending_approval.py'; foreach ($p in 'python', 'python3', 'py') { if (Get-Command $p -ErrorAction SilentlyContinue) { $out = $j | & $p $g 2>$null; if ($LASTEXITCODE -eq 0) { $out; exit 0 } } }; exit 0",
+            "timeout": 15,
+            "timeoutSec": 15
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "hooks": [

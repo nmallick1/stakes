@@ -2,7 +2,8 @@
 
 New runs have at most two attempts: implementation and one correction. The approved plan and
 rubric are fixed. Implement only after user approval, in the run's worktree, and preserve the
-entire agreed scope. If fixing a finding requires a different approach, stop and ask the user;
+entire agreed scope. If fixing a finding requires a different approach, use the skill's
+**Pending user responses** instructions to ask the user;
 start a new run for an approved changed plan rather than silently changing the contract.
 
 1. Follow the approved plan. Organize deliverables into the planned work units, with clear file or
@@ -42,7 +43,8 @@ failure is resolved.
 ## Earlier runs
 
 Workflow version 2 retains its original human-assessment workflow: after checks pass, ask the
-user to assess each H criterion against its anchors and record their own score and evidence using
+user to assess each H criterion against its anchors using **Pending user responses**, then record
+their own score and evidence using
 `STAKES assess --run <id> --criterion <id> --score <0-7> --evidence "<reason>"`. Never invent an
 assessment. Score after all assessments or after a check fails. Retention requires every check
 to pass and each H score to be at least 6.

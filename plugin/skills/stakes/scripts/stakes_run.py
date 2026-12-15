@@ -30,6 +30,7 @@ def _paths(record: dict) -> dict:
     folder = state.run_dir(record["id"])
     return {"run_dir": str(folder), "raw": str(folder / "raw.md"), "brief": str(folder / "brief.md"),
             "plan": str(folder / "private" / "plan.md"), "journal": str(folder / "private" / "journal.md"),
+            "question": str(folder / "private" / "question.md"),
             "rubric": str(folder / "rubric.json"), "handoff": str(folder / "handoff"),
             "worktree": record["worktree"]}
 
@@ -49,6 +50,14 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
     c.add_argument("--profile", required=True, help="one accountable professional, including relevant specialty")
     c.add_argument("--cwd", default=".")
+    c = sub.add_parser("start", help="start an intake before choosing a professional")
+    c.add_argument("--task-file", required=True, help="file holding the user's raw request")
+    c.add_argument("--description", required=True)
+    c.add_argument("--cwd", default=".")
+    c = sub.add_parser("activate")
+    c.add_argument("--run", required=True)
+    c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
+    c.add_argument("--profile", required=True)
     c = sub.add_parser("check-brief-file")
     c.add_argument("--file", required=True)
 
@@ -56,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--all", action="store_true")
     c.add_argument("--cwd", default=".")
 
-    for name in ("show", "resume", "check-brief", "confirm-brief", "approve-rubric", "confirm-plan", "preflight-checks", "lock-rubric", "save-rubric",
+    for name in ("show", "resume", "check-brief", "present-brief", "confirm-brief", "present-rubric", "approve-rubric", "present-plan", "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks", "lock-rubric", "save-rubric",
                  "attempt-done", "run-checks", "score"):
         sub.add_parser(name).add_argument("--run", required=True)
     c = sub.add_parser("profile-show")
@@ -112,6 +121,11 @@ def _dispatch(args, session: str | None):
     if cmd == "new":
         task = Path(args.task_file).read_text(encoding="utf-8")
         return _show(runs.new_run(task, args.description, args.work_type, args.cwd, session, args.profile))
+    if cmd == "start":
+        task = Path(args.task_file).read_text(encoding="utf-8")
+        return _show(runs.start(task, args.description, args.cwd, session))
+    if cmd == "activate":
+        return _show(runs.activate(args.run, args.profile, args.work_type, session))
     if cmd == "list":
         return runs.format_runs(runs.list_runs(args.cwd, args.all), args.all)
     if cmd == "show":
@@ -141,10 +155,22 @@ def _dispatch(args, session: str | None):
         return {"ok": True}
     if cmd == "confirm-brief":
         return _show(brief.confirm(args.run, session))
+    if cmd == "present-brief":
+        return _show(brief.present(args.run, session))
+    if cmd == "present-rubric":
+        return _show(rubric.present(args.run, session))
     if cmd == "approve-rubric":
         return _show(rubric.approve(args.run, session))
+    if cmd == "present-plan":
+        return _show(brief.present_plan(args.run, session))
     if cmd == "confirm-plan":
         return _show(brief.confirm_plan(args.run, session))
+    if cmd == "present-question":
+        return _show(runs.present_question(args.run, session))
+    if cmd == "resolve-question":
+        return _show(runs.resolve_question(args.run, session))
+    if cmd == "dismiss-pending":
+        return _show(runs.dismiss_pending(args.run, session))
     if cmd == "preflight-checks":
         return scoring.preflight_checks(args.run, session)
     if cmd == "lock-rubric":

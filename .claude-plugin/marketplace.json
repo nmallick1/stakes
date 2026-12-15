@@ -7,7 +7,7 @@
       "name": "stakes",
       "source": "./plugin",
       "description": "Selects an accountable professional, plans for your approval, and evaluates up to two attempts with automated checks and independent review. Never publishes.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "license": "MIT"
     }
   ]

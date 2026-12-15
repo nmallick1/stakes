@@ -21,7 +21,8 @@ a UX research rubric for an attorney merely because both deliver documents.
   ask for approval before planning (first time only). After the rubric locks, run `STAKES save-rubric --run <id>`
   so later runs reuse them.
 
-If current sources cannot be fetched and cited, stop and ask the user for an explicit fallback.
+If current sources cannot be fetched and cited, stop and request an explicit fallback using
+the skill's **Pending user responses** instructions.
 Never invent authority.
 
 ## 2. Task criteria
@@ -90,8 +91,9 @@ into a check command wherever possible.
 ```
 
 Before planning, obtain approval for new or materially changed general criteria; unchanged saved
-general criteria retain their prior approval. Run `STAKES approve-rubric --run <id>` to record this
-run's rubric fingerprint.
+general criteria retain their prior approval. For approval, run `STAKES present-rubric --run <id>`
+and follow the skill's **Pending user responses** instructions, including showing the full rubric and its
+absolute path. Run `STAKES approve-rubric --run <id>` after approval to record this run's fingerprint.
 Before locking, show the user the commands and obtain approval to execute project code on the host.
 Run `STAKES preflight-checks --run <id>`; it runs the checks on a disposable worktree at the original
 base and reports output without scoring. An expected failing test is not a broken check; inspect

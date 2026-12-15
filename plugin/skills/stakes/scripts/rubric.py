@@ -118,23 +118,46 @@ def load(run_id: str) -> dict:
         raise ValueError(f"rubric.json is not valid JSON: {exc}") from exc
 
 
+def _approval_data(record: dict) -> tuple[dict, str]:
+    if record.get("workflow_version") != 3:
+        raise ValueError("separate rubric approval applies only to workflow version 3")
+    if record.get("attempt") or record.get("pending"):
+        raise ValueError("attempts have started; the rubric cannot change")
+    text = brief_path(record["id"]).read_text(encoding="utf-8")
+    if not record.get("brief_hash") or digest(text) != record["brief_hash"]:
+        raise ValueError("confirm the current brief before approving the rubric")
+    rubric = load(record["id"])
+    errors = validate(rubric, record["work_type"], acceptance_ids(text), human_assessment=True)
+    if errors:
+        raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
+    return rubric, fingerprint(rubric, record["brief_hash"])
+
+
+def present(run_id: str, session: str | None) -> dict:
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        state.require_presentable(record, "rubric")
+        _, value = _approval_data(record)
+        def change(r: dict) -> None:
+            r["rubric_approval_hash"] = r["plan_hash"] = r["approved_rubric_hash"] = None
+            r["preflight_hash"] = r["rubric_hash"] = None
+            state.wait_for_approval(r, "rubric", value)
+            state.remember_session(r, session)
+        return state.update_run(run_id, change)
+
+
 def approve(run_id: str, session: str | None) -> dict:
     """Record the fingerprint of a rubric approved before planning."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
-        if record.get("workflow_version") != 3:
-            raise ValueError("separate rubric approval applies only to workflow version 3")
-        if record.get("attempt") or record.get("pending"):
-            raise ValueError("attempts have started; the rubric cannot change")
-        text = brief_path(run_id).read_text(encoding="utf-8")
-        if not record.get("brief_hash") or digest(text) != record["brief_hash"]:
-            raise ValueError("confirm the current brief before approving the rubric")
-        rubric = load(run_id)
-        errors = validate(rubric, record["work_type"], acceptance_ids(text), human_assessment=True)
-        if errors:
-            raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
-        value = fingerprint(rubric, record["brief_hash"])
+        rubric, value = _approval_data(record)
+        general = [{k: v for k, v in c.items() if k not in REPO_SPECIFIC}
+                   for c in rubric["criteria"] if not c.get("ac")]
+        saved = state.read_json(saved_path(record["work_type"], record.get("profile")), {})
+        needs_approval = bool(general and general != saved.get("criteria"))
         def change(r: dict) -> None:
+            state.finish_approval(r, "rubric", value,
+                                  required=bool(r.get("intake") and needs_approval))
             if r.get("rubric_approval_hash") != value:
                 r["plan_hash"] = None
                 r["approved_rubric_hash"] = None
@@ -148,6 +171,8 @@ def approve(run_id: str, session: str | None) -> dict:
 def lock(run_id: str, session: str | None) -> dict:
     with state.run_operation(run_id):
         record = state.get_run(run_id)
+        if record["status"] != "in_progress":
+            raise ValueError(f"run is {record['status']}")
         if not record.get("brief_hash"):
             raise ValueError("confirm the brief before locking the rubric")
         if record["attempt"] > 0 or record.get("pending"):

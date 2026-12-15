@@ -59,7 +59,11 @@ package in this repo is the old prototype, not the way to use stakes.
 
 1. **Restate the requirement.** Your notes become a clear brief: everything you asked for as numbered,
    testable acceptance criteria, plus what a senior practitioner would add (marked "added") and the
-   quality bar. Nothing you asked for is dropped. You confirm it before a role is selected.
+   quality bar. Nothing you asked for is dropped. Stakes shows the brief and pauses for your reply
+   before selecting a role. Reply normally in the same conversation; no new `/stakes` command is needed.
+   The same applies to rubric and plan approvals and other questions. Stakes shows their contents
+   and path before waiting. Where prompt hooks are supported, a session-scoped reminder restores
+   pending context.
 2. **Choose one accountable professional** for the main responsibilities, including a specialty or
    jurisdiction when relevant. Profiles are reusable; other specialists may review, and you can
    override the choice.
@@ -67,8 +71,10 @@ package in this repo is the old prototype, not the way to use stakes.
    in relevant, cited standards. A new rubric is independently reviewed and presented for approval.
 4. **Plan and review.** A reviewer independently examines the complete plan. You see the summary
    first, then the details and unresolved matters, and approve them before implementation. The plan
-   considers manageable work units appropriate to the task, such as PRs for development, a
-   research plan and findings report for UX, or itinerary and reservation details for travel.
+   includes an independent system-design assessment when warranted, adapted to the profession for
+   non-coding work. The plan considers manageable work units appropriate to the task, such as PRs
+   for development, a research plan and findings report for UX, or itinerary and reservation details
+   for travel.
    Checks are approved and rehearsed before the rubric locks and the delivery worktree is created.
 5. **Work and evaluate.** A new task starts from the project's committed `HEAD` in a separate local
    Git worktree. Automated checks run against the submitted snapshot, and an independent reviewer
@@ -90,6 +96,8 @@ guides future work, but it doesn't replace check results or change a recorded ve
 
 Runs can be listed and resumed (`/stakes list`, `/stakes list all`, `/stakes resume <id>`), and
 tool or network failures pause a run instead of costing an attempt.
+Host limitations are disclosed without asking you to accept gaps; a run still pauses if a required
+step cannot be performed.
 
 ## Supported tools
 
