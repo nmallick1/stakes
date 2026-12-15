@@ -15,6 +15,13 @@ Review from that role's point of view only, and go deep rather than broad:
 - **QA / regression:** untested behaviour, edge cases, existing behaviour that could break, tests
   that pass for the wrong reason.
 - **blind spots:** what nobody on the plan considered: users, data, scale, migration, operations.
+- **architect:** the whole design, boundaries, dependencies, reuse, maintainability and trade-offs.
+- **advocate:** whether the plan satisfies the user's actual goal and full requested scope.
+- **adversary:** challenge assumptions with concrete counterexamples and failure scenarios.
+- **quality:** completeness, correctness and fitness for the user's deliverable.
+- **robustness:** edge cases, failure paths and behavior when dependencies fail.
+- **scalability:** supported workloads, resource limits and evidence of relevant bottlenecks.
+- **maintainability:** readability, change boundaries, reuse, drift and long-term ownership.
 - **simplicity:** needless code, layers or options; reuse that was missed; duplication that doesn't
   avoid unnecessary coupling or complexity between independently changing parts of the product.
 - any other role: apply that discipline's standard checklist.

@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import brief  # noqa: E402
 import memory  # noqa: E402
+import profiles  # noqa: E402
 import rubric  # noqa: E402
 import runs  # noqa: E402
 import scoring  # noqa: E402
@@ -42,28 +43,40 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--session", help="session id; defaults to the tool's session environment variable")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    c = sub.add_parser("new", help="start a run: worktree, branch and run folder")
+    c = sub.add_parser("new", help="start a run; create its worktree after approval")
     c.add_argument("--task-file", required=True, help="file holding the user's raw request")
     c.add_argument("--description", required=True)
     c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
     c.add_argument("--profile", required=True, help="one accountable professional, including relevant specialty")
     c.add_argument("--cwd", default=".")
+    c = sub.add_parser("check-brief-file")
+    c.add_argument("--file", required=True)
 
     c = sub.add_parser("list")
     c.add_argument("--all", action="store_true")
     c.add_argument("--cwd", default=".")
 
-    for name in ("show", "resume", "check-brief", "confirm-brief", "confirm-plan", "preflight-checks", "lock-rubric", "save-rubric",
+    for name in ("show", "resume", "check-brief", "confirm-brief", "approve-rubric", "confirm-plan", "preflight-checks", "lock-rubric", "save-rubric",
                  "attempt-done", "run-checks", "score"):
         sub.add_parser(name).add_argument("--run", required=True)
+    c = sub.add_parser("profile-show")
+    c.add_argument("--name", required=True)
+    c = sub.add_parser("profile-save")
+    c.add_argument("--name", required=True)
+    c.add_argument("--file", required=True)
     c = sub.add_parser("assess")
     c.add_argument("--run", required=True)
     c.add_argument("--criterion", required=True)
     c.add_argument("--score", required=True, type=int)
     c.add_argument("--evidence", required=True)
+    c = sub.add_parser("attach-reviews")
+    c.add_argument("--run", required=True)
+    c.add_argument("--file", required=True)
     c = sub.add_parser("pause")
     c.add_argument("--run", required=True)
     c.add_argument("--reason", required=True)
+    c = sub.add_parser("restart")
+    c.add_argument("--run", required=True)
     c = sub.add_parser("accept-gaps")
     c.add_argument("--run", required=True)
     c.add_argument("--gap", action="append", required=True)
@@ -73,10 +86,11 @@ def main(argv: list[str] | None = None) -> int:
 
     c = sub.add_parser("memory-show")
     c.add_argument("--cwd", default=".")
+    c.add_argument("--run")
     c = sub.add_parser("memory-add")
     c.add_argument("--lesson", required=True)
     c.add_argument("--source", required=True, choices=memory.SOURCES)
-    c.add_argument("--scope", required=True, choices=("project", "general"))
+    c.add_argument("--scope", required=True, choices=("project", "general", "profile", "task"))
     c.add_argument("--run", help="file a project lesson under this run's repository, wherever you are")
     c.add_argument("--cwd", default=".")
 
@@ -104,6 +118,18 @@ def _dispatch(args, session: str | None):
         return _show(runs.touch(args.run, session))
     if cmd == "resume":
         return _show(runs.resume(args.run, session))
+    if cmd == "restart":
+        return _show(runs.restart(args.run, session))
+    if cmd == "profile-show":
+        path = profiles.path_for(args.name)
+        return {"path": str(path), "exists": path.exists()}
+    if cmd == "profile-save":
+        return {"saved": str(profiles.save(args.name, Path(args.file).read_text(encoding="utf-8")))}
+    if cmd == "check-brief-file":
+        errors = brief.check(Path(args.file).read_text(encoding="utf-8"))
+        if errors:
+            raise ValueError("brief fails its checks:\n- " + "\n- ".join(errors))
+        return {"ok": True}
     if cmd == "pause":
         return _show(runs.pause(args.run, args.reason, session))
     if cmd == "accept-gaps":
@@ -115,6 +141,8 @@ def _dispatch(args, session: str | None):
         return {"ok": True}
     if cmd == "confirm-brief":
         return _show(brief.confirm(args.run, session))
+    if cmd == "approve-rubric":
+        return _show(rubric.approve(args.run, session))
     if cmd == "confirm-plan":
         return _show(brief.confirm_plan(args.run, session))
     if cmd == "preflight-checks":
@@ -130,19 +158,27 @@ def _dispatch(args, session: str | None):
         return scoring.attempt_done(args.run, session)
     if cmd == "run-checks":
         return scoring.run_checks(args.run, session)
+    if cmd == "attach-reviews":
+        return scoring.attach_reviews(args.run, json.loads(Path(args.file).read_text(encoding="utf-8")), session)
     if cmd == "assess":
         return scoring.record_assessment(args.run, args.criterion, args.score, args.evidence, session)
     if cmd == "score":
         return scoring.score(args.run, session)
     if cmd == "memory-show":
-        return memory.show(_repo(args.cwd))
+        record = state.get_run(args.run) if args.run else None
+        return memory.show(record["repo"] if record else _repo(args.cwd), record)
     if cmd == "memory-add":
         repo = None
+        path = None
+        if args.scope in ("profile", "task"):
+            if not args.run:
+                raise ValueError(f"{args.scope} lessons require --run")
+            path = memory.context_file(args.scope, state.get_run(args.run))
         if args.scope == "project":
             repo = state.get_run(args.run)["repo"] if args.run else _repo(args.cwd)
             if repo is None:
                 raise ValueError("project lessons need a Git repository or --run; use --scope general")
-        return {"saved": str(memory.add(args.lesson, args.source, repo))}
+        return {"saved": str(memory.add(args.lesson, args.source, repo, path=path))}
     raise ValueError(f"unknown command {cmd}")
 
 

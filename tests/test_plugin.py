@@ -19,6 +19,7 @@ import brief  # noqa: E402
 import guard  # noqa: E402
 import memory  # noqa: E402
 import proctree  # noqa: E402
+import profiles  # noqa: E402
 import rubric  # noqa: E402
 import runs  # noqa: E402
 import scoring  # noqa: E402
@@ -33,6 +34,7 @@ def python_command(code):
 PASS = python_command("import sys; sys.exit(0)")
 FAIL = python_command("import sys; sys.exit(1)")
 SOURCE = [{"title": "Guide", "url": "https://example.com/guide", "accessed": "2025-01-31"}]
+PEER_REPORTS = {role: f"Independent {role} review: no findings." for role in scoring.CODING_REVIEW_ROLES}
 
 BRIEF = """# Brief: hello
 ## Goal
@@ -111,7 +113,8 @@ class PluginTest(unittest.TestCase):
             code = stakes_run.main(list(args))
         return code, out.getvalue(), err.getvalue()
 
-    def new_run(self, session="s1", work_type="code", legacy=True, profile="Principal software engineer"):
+    def new_run(self, session="s1", work_type="code", legacy=True, profile="Principal software engineer",
+                version=None):
         task = self.tmp / "task.md"
         task.write_text("print hello, and handle a missing name")
         code, out, err = self.cli("--session", session, "new", "--task-file", str(task), "--description",
@@ -119,16 +122,22 @@ class PluginTest(unittest.TestCase):
                                   "--cwd", str(self.repo))
         self.assertEqual(code, 0, err)
         run = json.loads(out)["run"]
-        if legacy:
-            run = state.update_run(run["id"], lambda r: r.update(workflow_version=1, max_attempts=3))
+        version = version if version is not None else (1 if legacy else 2)
+        if version != 3:
+            runs.ensure_worktree(run)
+            run = state.update_run(run["id"], lambda r: r.update(
+                workflow_version=version, max_attempts=3 if version == 1 else 2))
         return run
 
-    def ready_run(self, criteria, legacy=True, profile="Principal software engineer", work_type="code"):
-        run = self.new_run(legacy=legacy, profile=profile, work_type=work_type)
+    def ready_run(self, criteria, legacy=True, profile="Principal software engineer", work_type="code",
+                  version=None):
+        run = self.new_run(legacy=legacy, profile=profile, work_type=work_type, version=version)
         brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
         brief.confirm(run["id"], None)
         state.write_json(rubric.rubric_path(run["id"]), {"work_type": work_type, "criteria": criteria})
-        if not legacy:
+        if run["workflow_version"] in (2, 3):
+            if run["workflow_version"] == 3:
+                rubric.approve(run["id"], None)
             brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
             brief.confirm_plan(run["id"], None)
             path = rubric.rubric_path(run["id"])
@@ -149,6 +158,14 @@ class PluginTest(unittest.TestCase):
         n = scoring.attempt_done(run_id, None)["attempt"]
         scoring.run_checks(run_id, None)
         if record.get("workflow_version") != 2:
+            if record.get("workflow_version") == 3:
+                if record["work_type"] == "code":
+                    scoring.attach_reviews(run_id, PEER_REPORTS, None)
+                verdict = {"summary": "Independent review complete.",
+                           "reviewed_criteria": [c["id"] for c in rubric.load(run_id)["criteria"]],
+                           "advisory_scores": {c["id"]: {"score": 6, "reason": "Independent review"}
+                                               for c in rubric.load(run_id)["criteria"] if c["level"] == "H"},
+                           **verdict}
             state.write_json(scoring.packet_dir(run_id, n) / scoring.VERDICT, {"attempt": n, **verdict})
         return scoring.score(run_id, None)
 
@@ -181,6 +198,134 @@ class RunLifecycleTest(PluginTest):
         state.update_run(run["id"], lambda r: r.update(status="retained"))
         with self.assertRaises(runs.StakesError):
             runs.resume(run["id"], None)
+
+
+class ReviewedWorkflowTest(PluginTest):
+    def test_approval_order_and_deferred_worktree(self):
+        run = self.new_run(version=3)
+        path = Path(run["worktree"])
+        self.assertFalse(path.exists())
+        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
+        brief.confirm(run["id"], None)
+        state.write_json(rubric.rubric_path(run["id"]), {
+            "work_type": "code", "criteria": [criterion("acs", ac=["AC-1", "AC-2"])]})
+        brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "approve the current rubric"):
+            brief.confirm_plan(run["id"], None)
+        rubric.approve(run["id"], None)
+        brief.confirm_plan(run["id"], None)
+        self.assertFalse(path.exists())
+        scoring.preflight_checks(run["id"], None)
+        rubric.lock(run["id"], None)
+        self.assertTrue(path.exists())
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=path), run["base"])
+
+    def test_findings_block_only_with_material_evidence_and_goal(self):
+        criteria = [criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")]
+        checks = [{"id": "acs", "passed": True}]
+        concrete = {"kind": "concrete", "severity": 6, "goal": "AC-1", "text": "Missing output",
+                    "proof": "hello.py:1 omits output", "impact": "Users cannot see the greeting"}
+        advisory = [
+            {**concrete, "kind": "disputed"},
+            {**concrete, "kind": "subjective"},
+            {**concrete, "kind": "nit"},
+            {**concrete, "severity": 2},
+            {**concrete, "proof": ""},
+            {**concrete, "impact": ""},
+            {**concrete, "goal": "AC-99"},
+        ]
+        verdict = {"summary": "Review complete.", "reviewed_criteria": ["acs", "quality"],
+                   "advisory_scores": {"quality": {"score": 1, "reason": "A subjective concern"}}}
+        result = scoring.evaluate_reviewed({"criteria": criteria}, checks, {**verdict, "findings": advisory}, BRIEF)
+        self.assertTrue(result["retained"])
+        self.assertEqual(result["unassessed"], ["quality"])
+        self.assertEqual(result["advisory_scores"]["quality"]["score"], 1)
+        self.assertFalse(any(f["blocking"] for f in result["findings"]))
+        result = scoring.evaluate_reviewed({"criteria": criteria}, checks, {**verdict, "findings": [concrete]}, BRIEF)
+        self.assertFalse(result["retained"])
+        self.assertTrue(result["findings"][0]["blocking"])
+        self.assertLess(result["reward"], 1)
+        result = scoring.evaluate_reviewed({"criteria": criteria}, checks,
+                                           {**verdict, "findings": [{**concrete, "severity": 3}]}, BRIEF)
+        self.assertFalse(result["retained"])
+        with self.assertRaisesRegex(ValueError, "findings array"):
+            scoring.evaluate_reviewed({"criteria": criteria}, checks, verdict, BRIEF)
+        with self.assertRaisesRegex(ValueError, "every rubric criterion"):
+            scoring.evaluate_reviewed({"criteria": criteria}, checks,
+                                      {**verdict, "reviewed_criteria": ["acs"], "findings": []}, BRIEF)
+        with self.assertRaisesRegex(ValueError, "advisory scores"):
+            scoring.evaluate_reviewed({"criteria": criteria}, checks,
+                                      {**verdict, "advisory_scores": {}, "findings": []}, BRIEF)
+
+    def test_review_is_required_and_one_correction_is_allowed(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")],
+                             version=3)
+        (Path(run["worktree"]) / "work.txt").write_text("first", encoding="utf-8")
+        scoring.attempt_done(run["id"], None)
+        scoring.run_checks(run["id"], None)
+        with self.assertRaisesRegex(runs.StakesError, "evaluator has not written"):
+            scoring.score(run["id"], None)
+        finding = {"kind": "concrete", "severity": 5, "goal": "AC-1", "text": "Missing output",
+                   "proof": "work.txt contains first", "impact": "Does not deliver the greeting"}
+        state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERDICT,
+                         {"attempt": 1, "summary": "Missing output.", "reviewed_criteria": ["acs", "quality"],
+                          "advisory_scores": {"quality": {"score": 2, "reason": "Missing output"}},
+                          "findings": [finding]})
+        with self.assertRaisesRegex(runs.StakesError, "specialist reports are missing"):
+            scoring.score(run["id"], None)
+        with self.assertRaisesRegex(runs.StakesError, "already reviewed"):
+            scoring.attach_reviews(run["id"], PEER_REPORTS, None)
+        (scoring.packet_dir(run["id"], 1) / scoring.VERDICT).unlink()
+        with self.assertRaisesRegex(ValueError, "specialist reports"):
+            scoring.attach_reviews(run["id"], {"quality": "No findings."}, None)
+        scoring.attach_reviews(run["id"], PEER_REPORTS, None)
+        state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERDICT,
+                         {"attempt": 1, "summary": "Missing output.", "reviewed_criteria": ["acs", "quality"],
+                          "advisory_scores": {"quality": {"score": 2, "reason": "Missing output"}},
+                          "findings": [finding]})
+        self.assertEqual(scoring.score(run["id"], None)["decision"], "continue")
+        result = self.attempt(run["id"], {"findings": [
+            {"kind": "subjective", "severity": 5, "text": "Alternative design"}]}, change="corrected")
+        self.assertEqual(result["decision"], "retained")
+        self.assertEqual(result["attempt"], 2)
+        self.assertEqual(result["unassessed"], ["quality"])
+        self.assertFalse(result["findings"][0]["blocking"])
+
+    def test_restart_preserves_history_and_task_lessons_at_original_base(self):
+        run = self.new_run(version=3)
+        with self.assertRaisesRegex(runs.StakesError, "finished run"):
+            runs.restart(run["id"], None)
+        task_memory = memory.context_file("task", run)
+        memory.add("Respect the user's preference", "human", None, path=task_memory)
+        state.update_run(run["id"], lambda r: r.update(status="fired"))
+        (self.repo / "later.txt").write_text("later", encoding="utf-8")
+        self.git("add", "later.txt")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "later")
+        restarted = runs.restart(run["id"], "s2")
+        self.assertNotEqual(run["id"], restarted["id"])
+        self.assertEqual(restarted["base"], run["base"])
+        self.assertEqual(restarted["restarted_from"], run["id"])
+        self.assertEqual(state.get_run(run["id"])["status"], "fired")
+        self.assertIn("Respect the user's preference", memory.show(restarted["repo"], restarted))
+
+    def test_document_work_needs_an_evaluator_but_not_coding_specialists(self):
+        run = self.ready_run([criterion("deliverable", "H", ac=["AC-1", "AC-2"])],
+                             version=3, work_type="document", profile="Travel planner")
+        result = self.attempt(run["id"], {"findings": [],
+                                          "advisory_scores": {"deliverable": {
+                                              "score": None, "reason": "Not enough evidence."}}})
+        self.assertEqual(result["decision"], "retained")
+        self.assertIsNone(result["code_score"])
+        self.assertIsNone(result["advisory_scores"]["deliverable"]["score"])
+        self.assertFalse((scoring.packet_dir(run["id"], 1) / "peer-reviews.json").exists())
+
+    def test_profiles_are_reusable_without_collision_or_overwrite(self):
+        path = profiles.save("Travel Agent", "# Travel agent\n\nBook appropriate journeys.")
+        self.assertEqual(path, profiles.path_for("  travel agent  "))
+        self.assertNotEqual(profiles.path_for("A/B"), profiles.path_for("A B"))
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            profiles.save("travel agent", "replacement")
+        self.assertIn("Book appropriate journeys", path.read_text(encoding="utf-8"))
 
 
 class StateTest(PluginTest):

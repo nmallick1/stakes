@@ -2,12 +2,18 @@
 
 ## Revised workflow
 
-New runs select one accountable professional and save standards-based rubrics by profile and
-deliverable type. An independent reviewer reviews the plan before the user approves the brief and
-plan; approved plan changes require renewed approval before work, or a new run after work starts.
-Each run permits an initial attempt and one correction. Automated checks and explicit human
-assessments determine the verdict; missing human assessments cannot yield retention. Saved state
-from prior runs retains its original rubric, attempt limit and evaluator-based scoring.
+Workflow version 3 asks the user to confirm the brief before selecting a reusable professional
+profile. A separately reviewed rubric is approved before planning; an independent reviewer examines
+the plan before the user approves it. Checks are rehearsed and the delivery worktree created after
+approval. Each run permits an initial attempt and one correction. Automated checks and an
+independent evaluator determine the verdict: only material concrete findings linked to agreed goals
+and accompanied by evidence and impact block retention. Reviewer ratings of subjective criteria are
+advisory and cannot block retention; disputed or subjective findings are shown with the verdict.
+Coding runs add separate specialist reviews of quality, simplicity, robustness, scalability and
+maintainability. The script checks their presence and the verdict's structure, not the
+truth of the reviewer's claims. Profile and task lessons supplement general and repository memory.
+A restart creates a new run at the original base; it does not copy previous work. Saved state from
+version 2 retains its human-assessment scoring; older runs retain their original evaluator scoring.
 
 The v0.1 implementation and original proposal below are historical; they describe the earlier
 three-attempt, mixed-judgment workflow, not the revised behavior.

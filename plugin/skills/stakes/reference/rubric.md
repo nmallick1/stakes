@@ -2,7 +2,8 @@
 
 The rubric decides the verdict. It has **general criteria** for the work type (cited industry
 standards, reused across runs) and **task criteria** (one or more per acceptance criterion).
-Every criterion is scored 0-7. `STAKES lock-rubric` validates it and locks its fingerprint with the
+Automated criteria score 0 or 7; H criteria receive advisory reviewer ratings in workflow version 3.
+`STAKES lock-rubric` validates it and locks its fingerprint with the
 brief; any later change to either makes scoring fail.
 
 ## 1. General criteria
@@ -17,7 +18,7 @@ a UX research rubric for an attorney merely because both deliver documents.
   repository: write a `check` for this repository's toolchain for every A/B criterion.
 - **Not saved:** ask the `standards-author` agent to draft them for the selected profile, then a `reviewer` to check source
   validity, coverage and the measurement levels. Show the user the criteria with their sources and
-  ask for approval (first time only). After the rubric locks, run `STAKES save-rubric --run <id>`
+  ask for approval before planning (first time only). After the rubric locks, run `STAKES save-rubric --run <id>`
   so later runs reuse them.
 
 If current sources cannot be fetched and cited, stop and ask the user for an explicit fallback.
@@ -35,11 +36,12 @@ into a check command wherever possible.
 | --- | --- | --- |
 | A | a command's exit code (0 = pass, scored 7; otherwise 0) | `check` |
 | B | a command that verifies structured facts the deliverable carries (a risk table where each risk has a mitigation, metrics with numbers, links that resolve) | `check` |
-| H | the user's explicit assessment, from 0 to 7, with their evidence or reason | `reason` |
+| H | independent review: advisory 0-7 rating and concrete evidence-backed findings | `reason` |
 
 - Prefer meaningful A/B checks, but never misrepresent a subjective proxy as proof of quality.
   Use H when a criterion cannot be objectively automated and explain why in `reason` (20+
-  characters). The user must assess every H criterion before retention.
+  characters). H ratings do not determine retention; the evaluator may identify a material,
+  evidence-backed conflict.
 - `gate` may be `hard` on A/B. Every failed automated check blocks retention; all failures have
   one correction attempt. Do not use instant gates in new runs.
 - Checks run in the worktree with the user's approval, on the host, not in a sandbox. They must not
@@ -52,6 +54,11 @@ into a check command wherever possible.
   may run for up to 900 seconds unless the criterion sets `timeout`.
 - You may not weaken a check after locking. The independent plan reviewer examines the checks,
   including whether the doer can weaken them or whether they actually measure the criterion.
+- Where meaningful checks do not exist, design and implement the required check scripts with the
+  work. Specify them in the rubric and plan, get independent review, and test them against known-good
+  and known-bad examples. If a check depends on a script not yet present at the original base,
+  disclose the expected preflight failure and verify the script after it is created; do not treat
+  a missing script as a passing check.
 
 ## 4. File: `rubric.json`
 
@@ -82,6 +89,9 @@ into a check command wherever possible.
 }
 ```
 
+Before planning, obtain approval for new or materially changed general criteria; unchanged saved
+general criteria retain their prior approval. Run `STAKES approve-rubric --run <id>` to record this
+run's rubric fingerprint.
 Before locking, show the user the commands and obtain approval to execute project code on the host.
 Run `STAKES preflight-checks --run <id>`; it runs the checks on a disposable worktree at the original
 base and reports output without scoring. An expected failing test is not a broken check; inspect
@@ -93,7 +103,7 @@ Then `STAKES lock-rubric --run <id>` and fix every error it reports.
 
 ## Legacy runs
 
-Runs without `workflow_version: 2` retain their existing rubric rules: C and D are evaluated by
+Workflow version 2 requires user assessment for H. Runs before version 2 retain their existing rubric rules: C and D are evaluated by
 the independent evaluator, A/B require at least 60% of code-rubric weight or 40% for documents,
 and instant gates are permitted. For these runs, omit `--profile` when looking up an old saved
 rubric. Do not mix new H criteria into a legacy run.

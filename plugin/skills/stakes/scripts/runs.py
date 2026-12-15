@@ -1,4 +1,4 @@
-"""Run lifecycle: create a run with its own Git worktree, list, show, pause and resume."""
+"""Run lifecycle: prepare runs, create approved Git worktrees, pause, resume and restart."""
 from __future__ import annotations
 
 import re
@@ -58,7 +58,7 @@ def _new_id(existing: dict) -> str:
 
 
 def new_run(task: str, description: str, work_type: str, cwd: str | Path, session: str | None,
-            profile: str) -> dict:
+            profile: str, *, base_override: str | None = None, restarted_from: str | None = None) -> dict:
     if work_type not in WORK_TYPES:
         raise StakesError(f"work type must be one of {', '.join(WORK_TYPES)}")
     if not task.strip():
@@ -67,12 +67,10 @@ def new_run(task: str, description: str, work_type: str, cwd: str | Path, sessio
     if not profile:
         raise StakesError("select one accountable professional profile")
     root = repo_root(cwd)
-    base = git("rev-parse", "HEAD", cwd=root)
+    base = git("rev-parse", f"{base_override or 'HEAD'}^{{commit}}", cwd=root)
     run_id = _new_id(state.load_registry())
     worktree = state.home() / "worktrees" / f"{root.name}-{run_id}"
     branch = f"stakes/{run_id}"
-    git("worktree", "add", "-b", branch, str(worktree), base, cwd=root)
-
     folder = state.run_dir(run_id)
     for sub in ("private", "packets", "verdicts", "handoff"):
         (folder / sub).mkdir(parents=True, exist_ok=True)
@@ -81,16 +79,41 @@ def new_run(task: str, description: str, work_type: str, cwd: str | Path, sessio
 
     record = {
         "id": run_id, "description": description.strip()[:120], "work_type": work_type,
-        "workflow_version": 2, "profile": profile,
+        "workflow_version": 3, "profile": profile, "restarted_from": restarted_from,
         "repo": repo_key(root), "repo_path": str(root), "worktree": str(worktree), "branch": branch,
         "base": base, "status": "in_progress", "reason": "", "attempt": 0, "max_attempts": MAX_ATTEMPTS,
         "pending": None, "best_attempt": None, "best_rank": None, "last_decision": None,
-        "brief_hash": None, "plan_hash": None, "approved_rubric_hash": None,
+        "brief_hash": None, "plan_hash": None, "approved_rubric_hash": None, "rubric_approval_hash": None,
         "rubric_hash": None, "gaps_accepted": [],
         "sessions": [session] if session else [], "created": state.now(), "updated": state.now(),
     }
     state.add_run(record)
     return record
+
+
+def ensure_worktree(record: dict) -> None:
+    """Create the run worktree only after the plan and rubric have been approved."""
+    path = Path(record["worktree"])
+    if path.exists():
+        if (git("rev-parse", "--abbrev-ref", "HEAD", cwd=path) != record["branch"]
+                or git("rev-parse", "HEAD", cwd=path) != record["base"]
+                or git("status", "--porcelain", cwd=path)):
+            raise StakesError("existing run worktree differs from the original base")
+        return
+    git("worktree", "add", "-b", record["branch"], str(path), record["base"], cwd=record["repo_path"])
+
+
+def restart(run_id: str, session: str | None) -> dict:
+    """Start a new run at the original base, leaving the previous result intact."""
+    previous = state.get_run(run_id)
+    if previous["status"] not in ("retained", "fired"):
+        raise StakesError("only a finished run can be restarted; resume a paused run instead")
+    task = (state.run_dir(run_id) / "raw.md").read_text(encoding="utf-8")
+    profile = previous.get("profile")
+    if not profile:
+        raise StakesError("legacy run has no professional profile; start a new run with one")
+    return new_run(task, previous["description"], previous["work_type"], previous["repo_path"], session,
+                   profile, base_override=previous["base"], restarted_from=run_id)
 
 
 def touch(run_id: str, session: str | None) -> dict:
@@ -159,9 +182,17 @@ def next_step(record: dict) -> str:
         return f"paused: {record['reason']}. Resolve it, then `resume`."
     if not record.get("brief_hash"):
         return "step 1: write brief.md, run check-brief, get the human's confirmation, then confirm-brief"
+    if record.get("workflow_version") == 3:
+        import rubric
+        try:
+            current = rubric.fingerprint(rubric.load(record["id"]), record["brief_hash"])
+        except (ValueError, FileNotFoundError):
+            current = None
+        if not current or record.get("rubric_approval_hash") != current:
+            return "step 2: draft and independently review the rubric, get user approval, then approve-rubric"
     if not (folder / "private" / "plan.md").exists():
         return "step 2: write private/plan.md and get the whole-plan review"
-    if record.get("workflow_version") == 2:
+    if record.get("workflow_version") in (2, 3):
         import brief
         try:
             brief.verify_plan(record)
@@ -170,13 +201,19 @@ def next_step(record: dict) -> str:
                 return "approved plan changed after work started; restore it or start a new run"
             return "step 2: review the plan independently, present it to the user, then confirm-plan"
     if not record.get("rubric_hash"):
-        if record.get("workflow_version") == 2:
+        if record.get("workflow_version") in (2, 3):
             return "step 3: run preflight-checks, review its results, then lock-rubric"
         return "step 3: write rubric.json, then lock-rubric"
     if record.get("pending"):
         n = record["pending"]
         if not (folder / "packets" / f"attempt-{n}" / "checks.json").exists():
             return f"step 4: attempt {n} is snapshotted; run-checks (needs the human's OK to run project code)"
+        if record.get("workflow_version") == 3:
+            if record["work_type"] == "code" and not (folder / "packets" / f"attempt-{n}" / "peer-reviews.json").exists():
+                return f"step 5: obtain independent specialist reports for attempt {n}, then attach-reviews"
+            if not (folder / "packets" / f"attempt-{n}" / "verdict.json").exists():
+                return f"step 5: ask the independent evaluator to review packets/attempt-{n}, then score"
+            return f"step 5: score the independent evaluator's findings for attempt {n}"
         if record.get("workflow_version") == 2:
             return f"step 5: record any required human assessments for attempt {n}, then score"
         return f"step 5: give packets/attempt-{n} to the evaluator, then score its verdict"

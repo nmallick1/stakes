@@ -119,6 +119,7 @@ def confirm(run_id: str, session: str | None) -> dict:
                 r["rubric_hash"] = None
                 r["plan_hash"] = None
                 r["approved_rubric_hash"] = None
+                r["rubric_approval_hash"] = None
             r["brief_hash"] = new
             state.remember_session(r, session)
         return state.update_run(run_id, change)
@@ -135,7 +136,8 @@ def confirm_plan(run_id: str, session: str | None) -> dict:
         record = state.get_run(run_id)
         if not record.get("brief_hash") or digest(brief_path(run_id).read_text(encoding="utf-8")) != record["brief_hash"]:
             raise ValueError("confirm the current brief before approving the plan")
-        if not record.get("pending") and not record["attempt"]:
+        if (not record.get("pending") and not record["attempt"]
+                and (record.get("workflow_version") != 3 or Path(record["worktree"]).exists())):
             if (git("rev-parse", "HEAD", cwd=record["worktree"]) != record["base"]
                     or git("status", "--porcelain", cwd=record["worktree"])):
                 raise ValueError("the worktree changed before plan approval; approve the plan before implementation")
@@ -151,6 +153,8 @@ def confirm_plan(run_id: str, session: str | None) -> dict:
         if errors:
             raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
         rubric_hash = rubrics.fingerprint(rubric, record["brief_hash"])
+        if record.get("workflow_version") == 3 and record.get("rubric_approval_hash") != rubric_hash:
+            raise ValueError("approve the current rubric before approving the plan")
         if (record.get("pending") or record["attempt"]) and (
                 record.get("plan_hash") != new or record.get("approved_rubric_hash") != rubric_hash):
             raise ValueError("attempts have started; a changed approach requires a new run")
@@ -165,7 +169,7 @@ def confirm_plan(run_id: str, session: str | None) -> dict:
 
 
 def verify_plan(record: dict) -> None:
-    if record.get("workflow_version") != 2:
+    if record.get("workflow_version") not in (2, 3):
         return
     import rubric as rubrics
     if not record.get("brief_hash") or digest(brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:

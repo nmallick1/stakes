@@ -4,8 +4,9 @@
 
 You give stakes a task, even a rough stream of thought. One accountable professional prepares an
 independently reviewed plan for your approval, then has at most **two attempts** to meet a
-standards-based rubric. Automated checks and, where needed, your own assessments determine the
-verdict; model judgments do not. Speed earns nothing; quality does.
+standards-based rubric. Automated checks decide measurable criteria; an independent reviewer can
+block retention on material, evidence-backed conflicts with the agreed goals. Speed earns nothing;
+quality does.
 
 Works for coding tasks and for non-code work such as feature proposals.
 
@@ -45,6 +46,7 @@ Inside your AI tool, in any Git repository, type `/stakes` followed by the work:
 /stakes list                     # runs in this repo
 /stakes list all                 # runs in every repo, with their session ids
 /stakes resume <id>              # continue a paused run, even from a new session
+/stakes restart <id>             # new run at the original base, with prior feedback
 /stakes feedback <id> <lesson>   # your review, remembered above the evaluator's
 /stakes memory                   # what stakes has learned
 ```
@@ -57,24 +59,31 @@ package in this repo is the old prototype, not the way to use stakes.
 
 1. **Restate the requirement.** Your notes become a clear brief: everything you asked for as numbered,
    testable acceptance criteria, plus what a senior practitioner would add (marked "added") and the
-   quality bar. Nothing you asked for is dropped.
+   quality bar. Nothing you asked for is dropped. You confirm it before a role is selected.
 2. **Choose one accountable professional** for the main responsibilities, including a specialty or
-   jurisdiction when relevant. Other specialists may review; you can override the choice.
-3. **Plan and review.** A reviewer independently examines the complete plan. You see the summary
-   first, then the details, brief and rubric, and approve them before implementation. The plan
+   jurisdiction when relevant. Profiles are reusable; other specialists may review, and you can
+   override the choice.
+3. **Approve a rubric.** Reuse or draft criteria for this professional and deliverable, grounded
+   in relevant, cited standards. A new rubric is independently reviewed and presented for approval.
+4. **Plan and review.** A reviewer independently examines the complete plan. You see the summary
+   first, then the details and unresolved matters, and approve them before implementation. The plan
    considers manageable work units appropriate to the task, such as PRs for development, a
    research plan and findings report for UX, or itinerary and reservation details for travel.
-4. **Lock a rubric.** Reuse or draft criteria for this professional and deliverable, grounded in
-   relevant, cited standards. Checks are approved and rehearsed before the rubric locks.
-5. **Work and evaluate.** Work starts from the project's committed `HEAD` in a separate local Git
-   worktree. Automated checks run against the submitted snapshot. You assess any criteria that
-   cannot genuinely be automated. The scorer allows one correction attempt, then retains or fires.
-6. **Hand off to you.** Local commits and review notes show the verdict, check results, human
-   assessments and remaining limitations. For multiple work units, they include the units and their
+   Checks are approved and rehearsed before the rubric locks and the delivery worktree is created.
+5. **Work and evaluate.** A new task starts from the project's committed `HEAD` in a separate local
+   Git worktree. Automated checks run against the submitted snapshot, and an independent reviewer
+   examines it for concrete blind spots. For coding work, independent specialists also review
+   quality, simplicity, robustness, scalability and maintainability. The scorer allows one
+   correction attempt, then retains or fires.
+6. **Hand off to you.** Local commits and review notes show the verdict, check results, independent
+   reviewer findings and advisory 0–7 ratings, including disputed or subjective matters, and remaining
+   limitations. For multiple work units, they include the units and their
    order and dependencies. **stakes never pushes, opens PRs or merges; you publish.**
 7. **Learn.** `/stakes feedback <id> <lesson>` saves your guidance for the repository in private
    Markdown memory. It applies only to that repository unless you say it applies everywhere, and it
-   takes precedence over evaluator lessons.
+   takes precedence over evaluator lessons. Role- and task-specific lessons are kept separately.
+   Restarting creates a new run at the original base; prior work is not copied, and the old run
+   remains available.
 
 You decide the requirements and trade-offs; reviewers advise. Your feedback
 guides future work, but it doesn't replace check results or change a recorded verdict.
@@ -126,9 +135,10 @@ Its command-line runner and the SWE-bench harness are described in [docs/prototy
   worktree before the rubric locks, then against each attempt. They use Windows PowerShell on Windows
   and `sh` on POSIX. The worktree is reset after each check, a check that changes tracked files
   fails, and a check that times out is killed with everything it started.
-- Automated checks only establish what they actually test. Criteria requiring human judgment need
-  your assessment and evidence; the agent must not invent them. Like other agent instructions,
-  plan approval and human authorship rely on the host's interaction and permissions.
+- Automated checks only establish what they actually test. The scorer checks the structure and
+  goal linkage of reviewer findings, but cannot independently establish whether their evidence or
+  judgment is correct. Subjective ratings are advisory and do not decide retention. Approval and
+  reviewer independence and revision limits rely on the host's interaction and permissions.
 - Memory and run state are local under `~/.stakes` and do not automatically transfer to another
   machine. Uncommitted changes in the original checkout are not part of a new run's starting point.
 - Rubrics that can't cite current standards stop the run rather than invent authority.

@@ -44,7 +44,7 @@ The section names and line forms below are checked by `STAKES check-brief`.
 
 ## Quality bar
 - Quality / reusability / simplicity / robustness / scalability / maintainability: what each means
-  for this task, concretely enough for the evaluator to score.
+  for this task, concretely enough for an independent reviewer to evaluate.
 
 ## Constraints
 - <languages, platforms, compatibility, deadlines, things that must not change>
@@ -59,10 +59,11 @@ The section names and line forms below are checked by `STAKES check-brief`.
 
 ## Then
 
-1. `STAKES check-brief --run <id>`; fix every error it reports.
+1. Before creating a run, `STAKES check-brief-file --file <file>`; fix every error it reports.
 2. A `reviewer` with the role "blind spots" compares `raw.md` with `brief.md`: anything dropped,
    anything weakened, anything a senior engineer would add.
-3. Present the brief and proposed `(added)` items with the reviewed plan for user approval. Ask
-   the user to resolve blocking questions and record their answers.
-4. After approval, `STAKES confirm-brief --run <id>` and confirm the plan. Once attempts start the
+3. Present the brief and proposed `(added)` items before choosing a profile, rubric or plan. Ask
+   the user to confirm understanding and resolve blocking questions; record their answers.
+4. After approval, create the run, copy the brief to its path, and `STAKES confirm-brief --run <id>`.
+   Once attempts start the
    brief is fixed; a changed requirement needs a new run, so scores stay comparable.

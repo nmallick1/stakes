@@ -6,7 +6,11 @@ those during an active run, and you must not try to get around it.
 Write these files in `paths.handoff`:
 
 - `summary.md`: outcome (`retained` or `fired`), the attempt handed off, automated check results,
-  human assessments and evidence, and any remaining failures or unassessed criteria. Say what the
+  advisory ratings with reasons, reviewer findings and evidence, including disputed or subjective
+  matters, and any remaining
+  failures or unassessed criteria. For coding work include the specialist-review reports or their
+  packet location. Distinguish the final decision from the best attempt handed off
+  when they differ. Say what the
   checks cannot establish; do not present them as a guarantee of overall quality. If fired, say so
   plainly at the top. For legacy runs, report code and judged scores separately.
 - For a PR delivery, `pr-description.md` for one PR or a separate numbered PR description for
@@ -24,6 +28,11 @@ and verify each unit. Include the whole-run verdict and make clear that it appli
 snapshot, not automatically to every individual unit. Verify each intermediate unit where feasible,
 and report any unverified unit or dependency rather than claiming it is independently ready.
 
+When the user gives feedback about this result in the conversation, save their own words as human
+feedback with `STAKES memory-add --source human --scope project --run <id> --lesson "<feedback>"`,
+including before a requested restart. Do not reinterpret it as evaluator fact or change the old
+verdict. Generalize beyond the repository only when the user explicitly requests that scope.
+
 Groups may be committed on the same local branch; do not create extra branches merely to group
 work. Explain how the user can publish the planned sequence. A PR tracks its head branch: pushing
 more commits to an open PR's head updates that PR. Separate concurrent PRs against the same base
@@ -32,12 +41,15 @@ the intended follow-up. Account for the project's merge method when describing l
 
 Then tell the user, briefly:
 
-1. the outcome, automated results, human assessments and any unmeasured quality;
+1. the outcome, automated results, reviewer findings (including disputed and subjective ones)
+   and any unmeasured quality;
 2. the branch (`stakes/<id>`) and worktree path, and the handoff folder;
 3. how to look at it: `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> diff <base>`;
 4. that delivery is theirs: review and publish the planned units when they are happy;
 5. that they can add their own feedback with `/stakes feedback <id> <lesson>` (shown with this run's
    actual ID). Their feedback takes precedence over evaluator lessons in future runs, without
    changing this run's verdict;
-6. that when they are done, `git worktree remove <worktree>` cleans up the worktree (the branch
+6. `/stakes restart <id>` creates a new run at the old original base, without copying prior work;
+   the earlier worktree and verdict remain available, and task feedback is loaded;
+7. that when they are done, `git worktree remove <worktree>` cleans up the worktree (the branch
    and tags stay).

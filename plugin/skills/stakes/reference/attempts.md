@@ -12,23 +12,40 @@ start a new run for an approved changed plan rather than silently changing the c
    `STAKES attempt-done --run <id>`.
 2. With the user's approval to run project code on the host, run `STAKES run-checks --run <id>`.
    Checks operate on the snapshot and reset the worktree after each check.
-3. If automated checks fail, run `STAKES score --run <id>` and use the failing checks to guide
-   the one correction. Otherwise, for each level H criterion, show the user its anchors and the
-   relevant evidence. Ask the user for their own score from 0 to 7 and a reason or evidence.
-   Record exactly their assessment with `STAKES assess --run <id> --criterion <criterion-id>
-   --score <0-7> --evidence "<user's reason>"`. Never invent, infer, or supply an assessment on
-   the user's behalf. If they cannot assess it, pause; it cannot be treated as a pass.
-4. Run `STAKES score --run <id>`. A result is retained only if every automated check passes and
-   every human assessment is at least 6. Otherwise the first attempt continues and the second is
-   fired. Scores and evidence are recorded per attempt; report what was measured and what was not.
-5. On `continue`, fix the defects identified by checks or human assessments without changing the
-   approved approach. Repeat snapshot, checks, assessment and scoring once. On `retained` or
+3. For coding work, launch independent fresh-context `reviewer` subagents to evaluate quality,
+   simplicity, robustness, scalability and long-term maintainability of the submitted snapshot,
+   one dedicated reviewer per perspective. Give each the packet and snapshot paths, not private
+   planning notes. Collect their complete verbatim reports into a temporary JSON file with exactly
+   the keys `quality`, `simplicity`, `robustness`, `scalability`, `maintainability`, each with a
+   nonempty string value. Run `STAKES attach-reviews --run <id> --file <file>` and remove the
+   temporary file. If independent subagents are unavailable, pause instead of fabricating reports.
+   The runner validates report presence, not their independence or truth.
+4. Regardless of check results, start a fresh-context `evaluator` agent with only
+   "Evaluate the stakes packet at `<packet path>`". Prefer a different model family or version if
+   available; record when it is not. It writes the packet's `verdict.json`; do not write or alter it
+   yourself. If review is unavailable or incomplete, pause rather than inventing a verdict.
+5. Run `STAKES score --run <id>`. Retention requires all checks to pass and no material concrete
+   finding with evidence, a direct link to an agreed criterion, and an explanation of impact.
+   Subjective, disputed, minor, or insufficiently supported findings do not block, but are shown
+   with the final verdict. H ratings are advisory and do not decide retention. The script validates finding structure and
+   applies the rule; it cannot establish that the reviewer's evidence or judgment is true.
+   The numeric reward is the normalized automated score (zero when no checks exist) minus the
+   sum of blocking finding severities divided by seven. It ranks attempts; it is not an overall
+   quality score and does not replace the explicit retention rules.
+6. On `continue`, fix the blocking defects identified by checks or the evaluator without changing the
+   approved approach. Repeat snapshot, checks, independent evaluation and scoring once. On `retained` or
    `fired`, follow [handoff.md](handoff.md). A fired run hands back its best attempt.
 
 Tool, network and platform failures are not attempts. Pause with the reason and resume after the
 failure is resolved.
 
-## Legacy runs
+## Earlier runs
+
+Workflow version 2 retains its original human-assessment workflow: after checks pass, ask the
+user to assess each H criterion against its anchors and record their own score and evidence using
+`STAKES assess --run <id> --criterion <id> --score <0-7> --evidence "<reason>"`. Never invent an
+assessment. Score after all assessments or after a check fails. Retention requires every check
+to pass and each H score to be at least 6.
 
 Runs created before workflow version 2 retain their recorded attempt limit and original rubric.
 For each pending attempt run its checks, start the `evaluator` agent with only "Evaluate the stakes

@@ -34,8 +34,9 @@ Measurement levels, in order of preference:
 - **A** a command decides it (tests, linters, type checks, link checkers, section checks).
 - **B** a command verifies structured facts the deliverable carries (for example a risk table where
   every risk has a mitigation, metrics with numeric targets, referenced files that exist).
-- **H** explicit human assessment with evidence. Use when objective automation cannot genuinely
-  evaluate the criterion; explain why. Never ask an LLM to stand in for the user.
+- **H** criterion requiring contextual review. Use when objective automation cannot genuinely
+  evaluate it; explain why. Reviewer ratings are advisory, while evidence-backed conflicts may
+  block. Subjective or disputed matters are presented to the user with the verdict.
 
 Rules:
 
