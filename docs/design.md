@@ -213,7 +213,10 @@ Docker. Attempts use one continuous session, with files on disk as the durable s
      shows runs for the current repo, ordered by most recently updated; `/stakes list all` shows runs
      across all repos, grouped by repo in ascending order, with each repo's runs ordered by most
      recently updated. Both show the Copilot session id. `/stakes resume <id>` continues from the
-     last completed step using the on-disk state. A resume may run in a new Copilot session: the
+     last completed step using the on-disk state. `/stakes delete <id>` removes a paused or completed
+     run and its clean worktree, but preserves Git branches, attempt tags and learned memory; it
+     refuses in-progress runs and worktrees with uncommitted changes. A resume may run in a new
+     Copilot session: the
      registry keeps every session id for the run, and list output shows all of them, most recent
      first, captured from the `sessionId` hooks receive.
 4. **Dynamic standards-based rubrics.** Reuse the current package's rubric concepts and validation

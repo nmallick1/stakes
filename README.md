@@ -47,6 +47,7 @@ Inside your AI tool, in any Git repository, type `/stakes` followed by the work:
 /stakes list all                 # runs in every repo, with their session ids
 /stakes resume <id>              # continue a paused run, even from a new session
 /stakes restart <id>             # new run at the original base, with prior feedback
+/stakes delete <id>              # remove run records and a clean worktree; preserve branch and memory
 /stakes feedback <id> <lesson>   # your review, remembered above the evaluator's
 /stakes memory                   # what stakes has learned
 ```
@@ -96,8 +97,8 @@ package in this repo is the old prototype, not the way to use stakes.
 You decide the requirements and trade-offs; reviewers advise. Your feedback
 guides future work, but it doesn't replace check results or change a recorded verdict.
 
-Runs can be listed and resumed (`/stakes list`, `/stakes list all`, `/stakes resume <id>`), and
-tool or network failures pause a run instead of costing an attempt.
+Runs can be listed, resumed and deleted (`/stakes list`, `/stakes list all`, `/stakes resume <id>`,
+`/stakes delete <id>`), and tool or network failures pause a run instead of costing an attempt.
 Host limitations are disclosed without asking you to accept gaps; a run still pauses if a required
 step cannot be performed.
 

@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("show", "resume", "check-brief", "present-brief", "confirm-brief", "present-rubric", "approve-rubric", "present-plan", "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks", "lock-rubric", "save-rubric",
                  "attempt-done", "run-checks", "score"):
         sub.add_parser(name).add_argument("--run", required=True)
+    sub.add_parser("delete", help="delete a paused or completed run").add_argument("--run", required=True)
     c = sub.add_parser("profile-show")
     c.add_argument("--name", required=True)
     c = sub.add_parser("profile-save")
@@ -111,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _out(_dispatch(args, session))
         return 0
-    except (runs.StakesError, ValueError, KeyError, FileNotFoundError, TimeoutError) as exc:
+    except (runs.StakesError, ValueError, KeyError, OSError, TimeoutError) as exc:
         print(f"stakes: {exc.args[0] if isinstance(exc, KeyError) and exc.args else exc}", file=sys.stderr)
         return 1
 
@@ -134,6 +135,8 @@ def _dispatch(args, session: str | None):
         return _show(runs.resume(args.run, session))
     if cmd == "restart":
         return _show(runs.restart(args.run, session))
+    if cmd == "delete":
+        return runs.delete_run(args.run)
     if cmd == "profile-show":
         path = profiles.path_for(args.name)
         return {"path": str(path), "exists": path.exists()}

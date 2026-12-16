@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -51,9 +52,10 @@ def repo_key(root: Path) -> str:
 
 
 def _new_id(existing: dict) -> str:
+    lock_dir = state.home() / "locks" / "runs"
     while True:
         run_id = secrets.token_hex(3)
-        if run_id not in existing:
+        if run_id not in existing and not (lock_dir / f"{run_id}.lock").exists():
             return run_id
 
 
@@ -143,19 +145,83 @@ def ensure_worktree(record: dict) -> None:
 
 def restart(run_id: str, session: str | None) -> dict:
     """Start a new run at the original base, leaving the previous result intact."""
-    previous = state.get_run(run_id)
-    if previous["status"] not in ("retained", "fired"):
-        raise StakesError("only a finished run can be restarted; resume a paused run instead")
-    task = (state.run_dir(run_id) / "raw.md").read_text(encoding="utf-8")
-    profile = previous.get("profile")
-    if not profile:
-        raise StakesError("legacy run has no professional profile; start a new run with one")
-    record = start(task, previous["description"], previous["repo_path"], session,
-                   base_override=previous["base"], restarted_from=run_id)
-    def remember_suggestion(r: dict) -> None:
-        r["suggested_profile"] = profile
-        r["suggested_work_type"] = previous["work_type"]
-    return state.update_run(record["id"], remember_suggestion)
+    with state.run_operation(run_id):
+        previous = state.get_run(run_id)
+        if previous["status"] not in ("retained", "fired"):
+            raise StakesError("only a finished run can be restarted; resume a paused run instead")
+        task = (state.run_dir(run_id) / "raw.md").read_text(encoding="utf-8")
+        profile = previous.get("profile")
+        if not profile:
+            raise StakesError("legacy run has no professional profile; start a new run with one")
+        record = start(task, previous["description"], previous["repo_path"], session,
+                       base_override=previous["base"], restarted_from=run_id)
+        def remember_suggestion(r: dict) -> None:
+            r["suggested_profile"] = profile
+            r["suggested_work_type"] = previous["work_type"]
+        return state.update_run(record["id"], remember_suggestion)
+
+
+def delete_run(run_id: str) -> dict:
+    """Delete a paused or completed run without discarding committed Git work or learned memory."""
+    if not re.fullmatch(r"[0-9a-f]{6}", run_id):
+        raise StakesError("run id must be six lowercase hexadecimal characters")
+
+    with state.run_operation(run_id):
+        record = state.get_run(run_id)
+        if record["status"] == "in_progress":
+            raise StakesError("an in-progress run cannot be deleted; pause or finish it first")
+        if record["status"] not in ("paused", "retained", "fired"):
+            raise StakesError(f"run {run_id} has unexpected status {record['status']!r}")
+        registry = state.load_registry()
+        dependents = []
+        for candidate_id, candidate in registry.items():
+            if candidate_id == run_id:
+                continue
+            parent_id = candidate.get("restarted_from")
+            visited = set()
+            while parent_id and parent_id not in visited:
+                if parent_id == run_id:
+                    dependents.append(candidate_id)
+                    break
+                visited.add(parent_id)
+                parent = registry.get(parent_id)
+                parent_id = parent.get("restarted_from") if parent else None
+        if dependents:
+            raise StakesError("this run is referenced by restarted runs "
+                              + ", ".join(sorted(dependents)) + "; delete those runs first")
+
+        worktree = Path(record["worktree"])
+        expected = state.home() / "worktrees" / f"{Path(record['repo_path']).name}-{run_id}"
+        if worktree.resolve() != expected.resolve():
+            raise StakesError("refusing to delete an unexpected worktree path")
+        worktree_removed = False
+        if worktree.is_symlink():
+            raise StakesError("refusing to remove a worktree symlink")
+        if worktree.exists():
+            if not worktree.is_dir():
+                raise StakesError("the run worktree path exists but is not a directory")
+            root = repo_root(record["repo_path"])
+            if Path(git("rev-parse", "--show-toplevel", cwd=worktree)).resolve() != worktree.resolve():
+                raise StakesError("the recorded worktree path is not a Git worktree")
+            if record["branch"] != f"stakes/{run_id}" or git(
+                    "rev-parse", "--abbrev-ref", "HEAD", cwd=worktree) != record["branch"]:
+                raise StakesError("the worktree is no longer on this run's expected branch")
+            if git("status", "--porcelain", "--untracked-files=all", cwd=worktree):
+                raise StakesError("the run worktree has uncommitted or untracked files; preserve or clean them first")
+            git("worktree", "remove", str(worktree), cwd=root)
+            worktree_removed = True
+
+        folder = state.run_dir(run_id)
+        if folder.is_symlink():
+            raise StakesError("refusing to remove a run directory symlink")
+        if folder.exists():
+            if not folder.is_dir():
+                raise StakesError("the run directory exists but is not a directory")
+            shutil.rmtree(folder)
+        state.remove_run(run_id)
+        return {"deleted": run_id, "worktree_removed": worktree_removed,
+                "branch_preserved": record["branch"], "attempt_tags_preserved": True,
+                "memory_preserved": True}
 
 
 def touch(run_id: str, session: str | None) -> dict:

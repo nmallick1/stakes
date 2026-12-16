@@ -199,6 +199,82 @@ class RunLifecycleTest(PluginTest):
         with self.assertRaises(runs.StakesError):
             runs.resume(run["id"], None)
 
+    def test_delete_removes_finished_run_and_clean_worktree_but_preserves_git_and_memory(self):
+        run = self.new_run(version=3)
+        runs.ensure_worktree(run)
+        state.update_run(run["id"], lambda r: r.update(status="retained"))
+        tag = f"stakes/{run['id']}/attempt-1"
+        self.git("tag", tag, cwd=run["worktree"])
+        lesson_path = memory.file_for(run["repo"])
+        memory.add("Keep this reusable lesson.", "human", run["repo"])
+
+        code, out, err = self.cli("delete", "--run", run["id"])
+
+        self.assertEqual(code, 0, err)
+        result = json.loads(out)
+        self.assertEqual(result["deleted"], run["id"])
+        self.assertTrue(result["worktree_removed"])
+        self.assertTrue(result["memory_preserved"])
+        self.assertTrue(result["attempt_tags_preserved"])
+        self.assertNotIn(run["id"], state.load_registry())
+        self.assertFalse(state.run_dir(run["id"]).exists())
+        self.assertFalse(Path(run["worktree"]).exists())
+        self.assertEqual(self.git("rev-parse", "--verify", f"refs/heads/{run['branch']}"),
+                         run["base"])
+        self.assertEqual(self.git("rev-parse", "--verify", f"refs/tags/{tag}"), run["base"])
+        self.assertIn("Keep this reusable lesson.", lesson_path.read_text(encoding="utf-8"))
+
+    def test_delete_refuses_in_progress_runs(self):
+        run = self.new_run(version=3)
+
+        with self.assertRaisesRegex(runs.StakesError, "in-progress run cannot be deleted"):
+            runs.delete_run(run["id"])
+
+        self.assertIn(run["id"], state.load_registry())
+        self.assertTrue(state.run_dir(run["id"]).exists())
+
+    def test_delete_paused_intake_without_worktree(self):
+        run = runs.start("a request", "paused intake", self.repo, "s1")
+        runs.pause(run["id"], "waiting for user input", "s1")
+
+        result = runs.delete_run(run["id"])
+
+        self.assertFalse(result["worktree_removed"])
+        self.assertNotIn(run["id"], state.load_registry())
+        self.assertFalse(state.run_dir(run["id"]).exists())
+
+    def test_delete_refuses_dirty_paused_worktree_without_losing_run(self):
+        run = self.new_run(version=3)
+        runs.ensure_worktree(run)
+        state.update_run(run["id"], lambda r: r.update(status="paused", reason="waiting"))
+        dirty_file = Path(run["worktree"]) / "unsaved.txt"
+        dirty_file.write_text("Keep this work.", encoding="utf-8")
+
+        with self.assertRaisesRegex(runs.StakesError, "uncommitted or untracked"):
+            runs.delete_run(run["id"])
+
+        self.assertIn(run["id"], state.load_registry())
+        self.assertTrue(dirty_file.exists())
+        self.assertTrue(state.run_dir(run["id"]).exists())
+
+    def test_delete_rejects_malformed_and_unknown_ids(self):
+        with self.assertRaisesRegex(runs.StakesError, "six lowercase hexadecimal"):
+            runs.delete_run("../registry")
+        with self.assertRaisesRegex(KeyError, "unknown run id"):
+            runs.delete_run("ffffff")
+
+    def test_delete_refuses_runs_needed_by_restart_memory_chain(self):
+        original = self.new_run(version=3)
+        state.update_run(original["id"], lambda r: r.update(status="retained"))
+        restarted = runs.restart(original["id"], "s1")
+        state.update_run(restarted["id"], lambda r: r.update(status="paused", reason="waiting"))
+
+        with self.assertRaisesRegex(runs.StakesError, "referenced by restarted runs"):
+            runs.delete_run(original["id"])
+
+        self.assertIn(original["id"], state.load_registry())
+        self.assertIn(restarted["id"], state.load_registry())
+
 
 class IntakeHelpers:
     def start_intake(self):

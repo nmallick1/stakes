@@ -1,7 +1,7 @@
 ---
 name: stakes
 description: When the user invokes /stakes or responds to a pending Stakes question, approval, or pause in the same conversation. Selects one accountable professional, independently reviews a plan for user approval, and evaluates up to two attempts using checks and an independent reviewer. Never pushes or opens PRs.
-argument-hint: "<the work> | list | list all | resume <id> | restart <id> | feedback <id> <lesson> | memory"
+argument-hint: "<the work> | list | list all | resume <id> | restart <id> | delete <id> | feedback <id> <lesson> | memory"
 ---
 
 # stakes
@@ -26,6 +26,7 @@ by hand, except the run files named below (`brief.md`, `private/*`, `rubric.json
 | `list all` | `STAKES list --all` and show the output as is. |
 | `resume <id>` | `STAKES resume --run <id>`, read the existing relevant files in `paths`, and continue at `next`. If a response is pending, show the current artifact or question and wait for a normal reply. |
 | `restart <id>` | `STAKES restart --run <id>`. This creates a new run at the original base, without copying prior work; preserve the old run and load its task memory. Reconfirm its brief and follow the loop. |
+| `delete <id>` | `STAKES delete --run <id>`. Removes the run record, private artifacts, and clean worktree. It refuses in-progress runs and worktrees with uncommitted changes. The Git branch, attempt tags, and learned memory are preserved. |
 | `feedback <id> <lesson>` | `STAKES memory-add --source human --scope project --run <id> --lesson "<lesson>"`. Confirm it was saved and will take precedence over evaluator lessons. |
 | `memory` | `STAKES memory-show` and show it. |
 | a reply concerning a pending question, approval, or pause | Continue the same run as described in **Pending user responses**; no `/stakes` command is needed. |

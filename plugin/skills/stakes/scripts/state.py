@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -102,11 +103,13 @@ def locked(path: Path, timeout: float = LOCK_TIMEOUT_S, busy: str | None = None)
 
 @contextmanager
 def run_operation(run_id: str) -> Iterator[None]:
-    """Serialise commands that move a run forward (snapshot, checks, scoring, brief and rubric locks).
+    """Serialise operations on a run, including deletion of its directory.
 
-    Callers read the run record after entering, so every check they make holds until they leave.
+    Keep the lock outside the run directory so deletion can safely remove that directory on Windows.
     """
-    with locked(run_dir(run_id) / "run", timeout=5,
+    if not re.fullmatch(r"[0-9a-f]{6}", run_id):
+        raise ValueError("run id must be six lowercase hexadecimal characters")
+    with locked(home() / "locks" / "runs" / run_id, timeout=5,
                 busy=f"another stakes command is working on run {run_id}; wait for it to finish"):
         yield
 
@@ -148,6 +151,17 @@ def update_run(run_id: str, change: Callable[[dict], None]) -> dict:
         record["updated"] = now()
         write_json(path, data)
         return record
+
+
+def remove_run(run_id: str) -> None:
+    """Remove a run from the registry under the same lock used to create runs."""
+    path = registry_path()
+    with locked(path):
+        data = read_json(path, {"runs": {}})
+        if run_id not in data["runs"]:
+            raise KeyError(f"unknown run id: {run_id}")
+        del data["runs"][run_id]
+        write_json(path, data)
 
 
 def current_session(explicit: str | None = None) -> str | None:
