@@ -16,7 +16,12 @@ a UX research rubric for an attorney merely because both deliver documents.
 - **Saved:** copy its criteria into this run's rubric with titles, levels, weights, anchors and
   sources unchanged. Saved criteria carry no `check` command, because commands belong to one
   repository: write a `check` for this repository's toolchain for every A/B criterion.
-- **Not saved:** ask the `standards-author` agent to draft them for the selected profile, then a `reviewer` to check source
+- **Not saved, but `builtin` is present:** Stakes ships general criteria for this profile. Copy
+  them unchanged as for a saved rubric, writing a `check` for every A/B criterion. Have a
+  `reviewer` confirm they fit this task, then show them to the user with their sources and ask for
+  approval before planning (first time only). After the rubric locks, run
+  `STAKES save-rubric --run <id>` so later runs reuse them.
+- **Neither:** ask the `standards-author` agent to draft them for the selected profile, then a `reviewer` to check source
   validity, coverage and the measurement levels. Show the user the criteria with their sources and
   ask for approval before planning (first time only). After the rubric locks, run `STAKES save-rubric --run <id>`
   so later runs reuse them.

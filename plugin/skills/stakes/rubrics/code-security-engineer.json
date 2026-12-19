@@ -1,0 +1,68 @@
+{
+  "work_type": "code",
+  "profile": "Security engineer",
+  "extends": "Principal software engineer",
+  "criteria": [
+    {
+      "id": "threat-model", "title": "Threats to the change are modeled and mitigated", "level": "H", "weight": 3,
+      "anchors": {"0": "trust boundaries, entry points and threats are not identified",
+                  "4": "main threats identified; some mitigations missing or unverified",
+                  "7": "assets, trust boundaries, entry points and threats are identified, each mitigated or explicitly accepted with reasoning"},
+      "reason": "Threat modeling depends on the system's assets, actors and deployment, which tools cannot infer.",
+      "sources": [
+        {"title": "OWASP Threat Modeling Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html", "accessed": "2026-12-18"},
+        {"title": "NIST SP 800-218, Secure Software Development Framework (SSDF) Version 1.1", "url": "https://csrc.nist.gov/pubs/sp/800/218/final", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "input-handling", "title": "Untrusted input is validated and output is encoded for its context", "level": "H", "weight": 3,
+      "anchors": {"0": "untrusted input reaches queries, commands, files or markup without validation or encoding",
+                  "4": "main inputs handled; some paths or contexts unprotected",
+                  "7": "every untrusted input is validated at its trust boundary and encoded or parameterized for each sink"},
+      "reason": "Which data is untrusted and which sinks it reaches needs data-flow reasoning across the codebase; analyzers miss many paths.",
+      "sources": [
+        {"title": "OWASP Input Validation Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html", "accessed": "2026-12-18"},
+        {"title": "CWE Top 25 Most Dangerous Software Weaknesses", "url": "https://cwe.mitre.org/top25/", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "access-control", "title": "Authentication and authorization are enforced", "level": "H", "weight": 3,
+      "anchors": {"0": "a new or changed operation is reachable without the required authentication or authorization",
+                  "4": "checks present; some paths rely on the caller or deny-by-default is missing",
+                  "7": "every operation enforces authentication and least-privilege authorization server-side, denying by default"},
+      "reason": "Correct access control depends on the product's roles and resources, which need contextual review.",
+      "sources": [
+        {"title": "OWASP Authorization Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html", "accessed": "2026-12-18"},
+        {"title": "OWASP Top 10", "url": "https://owasp.org/Top10/", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "no-secrets", "title": "No secrets in the change, as detected by a secret scanner", "level": "A", "weight": 2, "gate": "hard",
+      "anchors": {"0": "the secret scanner reports a credential, key or token",
+                  "7": "the secret scanner passes"},
+      "sources": [
+        {"title": "OWASP Secrets Management Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "dependency-vulnerabilities", "title": "No known-vulnerable dependencies, as reported by the ecosystem's audit tool", "level": "A", "weight": 2,
+      "anchors": {"0": "the audit tool reports a known vulnerability in a dependency",
+                  "7": "the dependency audit passes"},
+      "sources": [
+        {"title": "OWASP Vulnerable Dependency Management Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Vulnerable_Dependency_Management_Cheat_Sheet.html", "accessed": "2026-12-18"},
+        {"title": "OWASP Top 10", "url": "https://owasp.org/Top10/", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "security-tests", "title": "Security controls are verified by negative tests", "level": "H", "weight": 2,
+      "anchors": {"0": "no tests exercise security controls or abuse cases",
+                  "4": "some controls tested; important abuse cases missing",
+                  "7": "each control the change adds or relies on has tests that fail when it is bypassed"},
+      "reason": "Whether tests cover the relevant abuse cases depends on the threat model; coverage numbers do not show it.",
+      "sources": [
+        {"title": "OWASP Web Security Testing Guide", "url": "https://owasp.org/www-project-web-security-testing-guide/", "accessed": "2026-12-18"},
+        {"title": "OWASP Application Security Verification Standard", "url": "https://owasp.org/www-project-application-security-verification-standard/", "accessed": "2026-12-18"}
+      ]
+    }
+  ]
+}

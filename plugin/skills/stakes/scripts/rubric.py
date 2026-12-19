@@ -214,15 +214,53 @@ def verify_locked(record: dict) -> dict:
     return rubric
 
 
-def saved_path(work_type: str, profile: str | None = None) -> Path:
-    if profile is None:
-        return state.home() / "rubrics" / f"{work_type}.json"
+BUILTIN_DIR = Path(__file__).resolve().parent.parent / "rubrics"
+
+
+def _normalize(profile: str) -> str:
     normalized = " ".join(profile.casefold().split())
     if not normalized:
         raise ValueError("profile is required")
-    slug = re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")[:60] or "profile"
+    return normalized
+
+
+def _slug(normalized: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")[:60] or "profile"
+
+
+def saved_path(work_type: str, profile: str | None = None) -> Path:
+    if profile is None:
+        return state.home() / "rubrics" / f"{work_type}.json"
+    normalized = _normalize(profile)
     key = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
-    return state.home() / "rubrics" / f"{work_type}-{slug}-{key}.json"
+    return state.home() / "rubrics" / f"{work_type}-{_slug(normalized)}-{key}.json"
+
+
+def builtin(work_type: str, profile: str) -> dict | None:
+    """The general rubric shipped with Stakes for this profile, if any, with inherited criteria first.
+
+    A shipped rubric is a seed, not an approval: the user approves it once like any new rubric.
+    """
+    normalized = _normalize(profile)
+    path = BUILTIN_DIR / f"{work_type}-{_slug(normalized)}.json"
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if _normalize(data["profile"]) != normalized or data["work_type"] != work_type:
+        return None
+    criteria = list(data["criteria"])
+    if data.get("extends"):
+        base = builtin(work_type, data["extends"])
+        if base is None:
+            raise ValueError(f"shipped rubric {path.name} extends unknown profile {data['extends']!r}")
+        criteria = base["criteria"] + criteria
+    return {"work_type": work_type, "profile": data["profile"], "criteria": criteria}
+
+
+def general_errors(rubric: dict, work_type: str, human_assessment: bool = True) -> list[str]:
+    """Validation errors for general criteria kept apart from any repository's check commands."""
+    return [e for e in validate(rubric, work_type, human_assessment=human_assessment)
+            if "code-measured share" not in e and "needs a 'check' command" not in e]
 
 
 def save_general(run_id: str) -> Path:
@@ -240,9 +278,7 @@ def save_general(run_id: str) -> Path:
         raise ValueError("the rubric has no general criteria to save")
     rubric = {"work_type": record["work_type"], "profile": record.get("profile"),
               "approved": state.now(), "criteria": general}
-    errors = [e for e in validate(rubric, record["work_type"],
-                                  human_assessment=record.get("workflow_version") in (2, 3))
-              if "code-measured share" not in e and "needs a 'check' command" not in e]
+    errors = general_errors(rubric, record["work_type"], record.get("workflow_version") in (2, 3))
     if errors:
         raise ValueError("general criteria fail validation:\n- " + "\n- ".join(errors))
     path = saved_path(record["work_type"], record.get("profile"))

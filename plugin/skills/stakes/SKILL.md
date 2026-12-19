@@ -147,6 +147,8 @@ or prior verdict when applicable, and continue at `next`.
    `STAKES profile-show --name "<name>"`. Read the existing profile if present; otherwise draft
    a reusable Markdown profile covering the role's responsibilities and quality standards, save
    it in a temporary file, then `STAKES profile-save --name "<name>" --file <file>`.
+   Stakes ships general rubrics for code work by a `Principal software engineer` or a
+   `Security engineer`; use these exact profile names when they fit the task.
    For coding work always read and apply [reference/coding-profile.md](reference/coding-profile.md)
    as a baseline, even if a reusable profile or rubric already exists. Add any missing dimensions
    to this run's rubric and obtain approval rather than silently weakening an existing rubric.

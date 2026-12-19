@@ -182,7 +182,8 @@ def _dispatch(args, session: str | None):
         return {"saved": str(rubric.save_general(args.run))}
     if cmd == "saved-rubric":
         path = rubric.saved_path(args.work_type, args.profile)
-        return {"path": str(path), "exists": path.exists()}
+        shipped = None if path.exists() or args.profile is None else rubric.builtin(args.work_type, args.profile)
+        return {"path": str(path), "exists": path.exists(), "builtin": shipped}
     if cmd == "attempt-done":
         return scoring.attempt_done(args.run, session)
     if cmd == "run-checks":

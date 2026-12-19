@@ -781,6 +781,35 @@ class RubricTest(PluginTest):
         self.assertFalse({"check", "timeout"} & set(saved[0]))
         self.assertEqual(saved[0]["sources"], SOURCE)
 
+    def test_shipped_rubrics_are_valid_and_cover_the_pip_criteria(self):
+        from stakes.rubrics import CODE_REVIEW_CRITERIA
+        pip_ids = {c.id.replace("_", "-") for c in CODE_REVIEW_CRITERIA}
+        files = sorted(rubric.BUILTIN_DIR.glob("*.json"))
+        self.assertTrue(files)
+        for path in files:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            with self.subTest(path.name):
+                shipped = rubric.builtin(data["work_type"], data["profile"].upper())
+                self.assertEqual(rubric.general_errors(shipped, shipped["work_type"]), [])
+                self.assertFalse(any(c.get("check") or c.get("ac") for c in shipped["criteria"]))
+                if shipped["work_type"] == "code":
+                    self.assertLessEqual(pip_ids, {c["id"] for c in shipped["criteria"]})
+
+    def test_saved_rubric_offers_a_shipped_rubric_until_the_user_saves_one(self):
+        def lookup(profile):
+            code, out, err = self.cli("saved-rubric", "--work-type", "code", "--profile", profile)
+            self.assertEqual(code, 0, err)
+            return json.loads(out)
+
+        shipped = lookup("security  ENGINEER")["builtin"]
+        self.assertEqual(shipped["profile"], "Security engineer")
+        principal = rubric.builtin("code", "Principal software engineer")["criteria"]
+        self.assertEqual(shipped["criteria"][:len(principal)], principal)
+        self.assertIn("threat-model", {c["id"] for c in shipped["criteria"]})
+        self.assertIsNone(lookup("UX researcher")["builtin"])
+        state.write_json(rubric.saved_path("code", "Security engineer"), {"criteria": principal})
+        self.assertIsNone(lookup("Security engineer")["builtin"])
+
 
 class ScoringTest(PluginTest):
     def setUp(self):

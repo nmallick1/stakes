@@ -1,0 +1,113 @@
+{
+  "work_type": "code",
+  "profile": "Principal software engineer",
+  "criteria": [
+    {
+      "id": "repeat-pr-risk", "title": "Complete and correct implementation that avoids a repeat PR", "level": "H", "weight": 3,
+      "anchors": {"0": "misses required behavior, edge cases or error paths; a follow-up PR is certain",
+                  "4": "core behavior correct; some edge cases or error paths missing or untested",
+                  "7": "fully implements the task, including edge cases and error paths, with tests that would fail without the change"},
+      "reason": "Whether a change is complete for real use needs reading it against the brief and surrounding code; task criteria carry the automated acceptance checks.",
+      "sources": [
+        {"title": "What to look for in a code review (Google Engineering Practices)", "url": "https://google.github.io/eng-practices/review/reviewer/looking-for.html", "accessed": "2026-12-18"},
+        {"title": "Software Engineering at Google, Chapter 11: Testing Overview", "url": "https://abseil.io/resources/swe-book/html/ch11.html", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "regression-or-vulnerability", "title": "No regressions or known vulnerabilities detected by the project's tests and security analyzer", "level": "A", "weight": 3, "gate": "hard",
+      "anchors": {"0": "a project test fails or the security analyzer reports a finding in the changed code",
+                  "7": "the full test suite and the project's security analyzer pass"},
+      "sources": [
+        {"title": "NIST SP 800-218, Secure Software Development Framework (SSDF) Version 1.1", "url": "https://csrc.nist.gov/pubs/sp/800/218/final", "accessed": "2026-12-18"},
+        {"title": "Software Engineering at Google, Chapter 11: Testing Overview", "url": "https://abseil.io/resources/swe-book/html/ch11.html", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "big-picture", "title": "Product-wide context, design alternatives and trade-offs", "level": "H", "weight": 2,
+      "anchors": {"0": "ignores callers, data, operations or other teams; no alternatives considered",
+                  "4": "main context considered; trade-offs partly implicit",
+                  "7": "accounts for the wider system, understood from the code and any available logs and telemetry, and states the alternatives and trade-offs explicitly"},
+      "reason": "Whether a design fits the product and its trade-offs are sound needs judgment of the surrounding system and its constraints.",
+      "sources": [
+        {"title": "What to look for in a code review (Google Engineering Practices)", "url": "https://google.github.io/eng-practices/review/reviewer/looking-for.html", "accessed": "2026-12-18"},
+        {"title": "Software Engineering at Google, Chapter 9: Code Review", "url": "https://abseil.io/resources/swe-book/html/ch09.html", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "engineering-debt", "title": "Adds no engineering debt", "level": "H", "weight": 2,
+      "anchors": {"0": "adds hacks, TODOs, dead code, untested behavior or shortcuts without a plan to repay them",
+                  "4": "adds minor, acknowledged debt",
+                  "7": "adds no debt and leaves the code it touches at least as healthy as before"},
+      "reason": "Debt is a judgment about future cost of change; complexity metrics are only a partial proxy for it.",
+      "sources": [
+        {"title": "Technical Debt (Martin Fowler)", "url": "https://martinfowler.com/bliki/TechnicalDebt.html", "accessed": "2026-12-18"},
+        {"title": "The Standard of Code Review (Google Engineering Practices)", "url": "https://google.github.io/eng-practices/review/reviewer/standard.html", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "reuse", "title": "Appropriate reuse or extension of existing code", "level": "H", "weight": 2,
+      "anchors": {"0": "adds a parallel implementation or copies existing logic",
+                  "4": "works, with some missed reuse",
+                  "7": "reuses or extends existing code where it fits, changing that code where it should change"},
+      "reason": "Whether existing code should have been reused or extended needs reading the codebase in context; duplication detectors miss semantic duplicates.",
+      "sources": [
+        {"title": "What to look for in a code review (Google Engineering Practices)", "url": "https://google.github.io/eng-practices/review/reviewer/looking-for.html", "accessed": "2026-12-18"},
+        {"title": "Refactoring (Martin Fowler)", "url": "https://refactoring.com/", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "independent-quality", "title": "Robustness, scalability and long-term maintainability", "level": "H", "weight": 2,
+      "anchors": {"0": "fragile under realistic failures or load, or hard to maintain",
+                  "4": "sound for expected use; some failure modes or limits unaddressed",
+                  "7": "handles realistic failures and scale, is observable, and is easy to maintain"},
+      "reason": "Failure modes, scale limits and maintainability depend on the deployment and codebase and need independent expert review.",
+      "sources": [
+        {"title": "Site Reliability Engineering: Addressing Cascading Failures", "url": "https://sre.google/sre-book/addressing-cascading-failures/", "accessed": "2026-12-18"},
+        {"title": "AWS Well-Architected Framework: Reliability Pillar", "url": "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/welcome.html", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "blind-spots", "title": "Blind spots identified and disclosed", "level": "H", "weight": 1,
+      "anchors": {"0": "unstated assumptions, unhandled scenarios or risks are found only by reviewers",
+                  "4": "main risks stated; reviewers find some unflagged gaps",
+                  "7": "assumptions, limits and residual risks are disclosed; reviewers find no material unflagged gap"},
+      "reason": "What was overlooked can only be judged by independent reviewers comparing the work with what it disclosed.",
+      "sources": [
+        {"title": "Performing a Project Premortem (Harvard Business Review)", "url": "https://hbr.org/2007/09/performing-a-project-premortem", "accessed": "2026-12-18"},
+        {"title": "Software Engineering at Google, Chapter 9: Code Review", "url": "https://abseil.io/resources/swe-book/html/ch09.html", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "observability", "title": "Logging and telemetry follow the repository's conventions and exclude sensitive data", "level": "H", "weight": 2,
+      "anchors": {"0": "new behavior cannot be diagnosed in operation, or logs or telemetry include PII, secrets or tokens",
+                  "4": "key paths observable; some gaps, noise or departures from the repository's conventions",
+                  "7": "new behavior is observable where it matters, using the repository's existing logging and telemetry conventions, with no PII or secrets"},
+      "reason": "What is worth logging, the repository's conventions, and which fields are sensitive depend on the product and its data.",
+      "sources": [
+        {"title": "OWASP Logging Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html", "accessed": "2026-12-19"},
+        {"title": "Site Reliability Engineering: Monitoring Distributed Systems", "url": "https://sre.google/sre-book/monitoring-distributed-systems/", "accessed": "2026-12-19"}
+      ]
+    },
+    {
+      "id": "repo-conventions", "title": "Repository conventions and deviations from standards are acknowledged", "level": "H", "weight": 2,
+      "anchors": {"0": "silently overrides a repository convention with an outside standard, or silently follows a deviation without stating its risk",
+                  "4": "follows the repository's conventions; some relevant deviations or their risks not raised with the user",
+                  "7": "each relevant deviation from established standards is identified with its risk, confirmed by the user, recorded and followed as decided"},
+      "reason": "Repositories deviate from standards for historical reasons that only the code, its history and the user can establish.",
+      "sources": [
+        {"title": "What to look for in a code review (Google Engineering Practices)", "url": "https://google.github.io/eng-practices/review/reviewer/looking-for.html", "accessed": "2026-12-19"},
+        {"title": "Software Engineering at Google, Chapter 8: Style Guides and Rules", "url": "https://abseil.io/resources/swe-book/html/ch08.html", "accessed": "2026-12-19"}
+      ]
+    },
+    {
+      "id": "simplicity", "title": "Simplest design that fully solves the task", "level": "H", "weight": 2,
+      "anchors": {"0": "speculative abstraction, needless indirection or scope beyond the task",
+                  "4": "some unnecessary complexity",
+                  "7": "no more complex than the task requires and easy to understand at review"},
+      "reason": "Whether complexity is necessary depends on the problem; size and complexity metrics cannot tell needed from needless complexity.",
+      "sources": [
+        {"title": "What to look for in a code review (Google Engineering Practices)", "url": "https://google.github.io/eng-practices/review/reviewer/looking-for.html", "accessed": "2026-12-18"}
+      ]
+    }
+  ]
+}

@@ -72,6 +72,9 @@ package in this repo is the old prototype, not the way to use stakes.
    override the choice.
 3. **Approve a rubric.** Reuse or draft criteria for this professional and deliverable, grounded
    in relevant, cited standards. A new rubric is independently reviewed and presented for approval.
+   Stakes ships source-cited general rubrics for code work by a **Principal software engineer** or
+   **Security engineer** (`plugin/skills/stakes/rubrics/`); you approve a shipped rubric once, like
+   any new rubric, and later runs reuse it.
 4. **Plan and review.** A reviewer independently examines the complete plan. You see the summary
    first, then the details and unresolved matters, and approve them before implementation. The plan
    includes an independent system-design assessment when warranted, adapted to the profession for
