@@ -80,10 +80,10 @@
     },
     {
       "id": "end-to-end-verified", "title": "Works end to end for its users, verified independently", "level": "H", "weight": 3,
-      "anchors": {"0": "not used as a user would, or the independent verifier found it broken",
+      "anchors": {"0": "not used as a user would, or the evaluator's independent subagents found it broken",
                   "4": "the main path works in use; important user scenarios or error paths unverified",
-                  "7": "the independent verifier used the change in an isolated environment and every user-visible acceptance criterion worked"},
-      "reason": "Whether a change works in use is established by the independent verifier's observations, which the evaluator weighs against the brief.",
+                  "7": "the evaluator's independent subagents used the change in an isolated environment and every user-visible acceptance criterion worked"},
+      "reason": "Whether a change works in use is established by what the evaluator's own fresh-context subagents observed, not the doer's account.",
       "sources": [
         {"title": "Software Engineering at Google, Chapter 14: Larger Testing", "url": "https://abseil.io/resources/swe-book/html/ch14.html", "accessed": "2026-12-21"},
         {"title": "Software Engineering at Google, Chapter 11: Testing Overview", "url": "https://abseil.io/resources/swe-book/html/ch11.html", "accessed": "2026-12-21"}

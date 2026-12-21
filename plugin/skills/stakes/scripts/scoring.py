@@ -28,8 +28,7 @@ GATE_COST = {"hard": 1, "instant": 2}
 CHECK_TIMEOUT_S = 900
 OUTPUT_TAIL = 4000
 VERDICT = "verdict.json"  # written by the evaluator agent only; the guard hook blocks other writers
-VERIFICATION = "verification.json"  # written by the verifier agent only; the guard hook blocks other writers
-DOER_VERIFICATION = "doer-verification.md"  # the doer's own account: claims for the verifier to check
+DOER_VERIFICATION = "doer-verification.md"  # the doer's own account: claims for the evaluator to check
 VERIFICATION_OUTCOMES = ("passed", "failed", "blocked")
 CODING_REVIEW_ROLES = ("quality", "simplicity", "robustness", "scalability", "maintainability")
 
@@ -78,7 +77,7 @@ def attempt_done(run_id: str, session: str | None, verification: str | None = No
     """Snapshot the worktree as the next attempt and build the evaluator's evidence packet.
 
     `verification` is the doer's own record of using the result end to end; the independent
-    verifier treats it as claims to check, never as evidence.
+    evaluator treats it as claims to check, never as evidence.
     """
     with state.run_operation(run_id):
         record = state.get_run(run_id)
@@ -255,8 +254,10 @@ def waiver_path(run_id: str) -> Path:
 
 
 def _reported_failure(record: dict) -> bool:
+    """Whether the evaluator already observed the pending attempt failing in use."""
     n = record.get("pending")
-    report = state.read_json(packet_dir(record["id"], n) / VERIFICATION, None) if n else None
+    verdict = state.read_json(packet_dir(record["id"], n) / VERDICT, None) if n else None
+    report = verdict.get("verification") if isinstance(verdict, dict) else None
     return isinstance(report, dict) and report.get("outcome") == "failed"
 
 
@@ -264,7 +265,7 @@ def present_waiver(run_id: str, user_words: str, session: str | None) -> dict:
     """Show the user's request to skip end-to-end verification and wait for them to confirm it.
 
     Only the user may waive verification, so it pauses for their reply like any approval. A failure
-    the verifier already observed cannot be waived; it is fixed in the next attempt.
+    the evaluator already observed cannot be waived; it is fixed in the next attempt.
     """
     from brief import digest
     with state.run_operation(run_id):
@@ -275,7 +276,7 @@ def present_waiver(run_id: str, user_words: str, session: str | None) -> dict:
         if not user_words.strip():
             raise ValueError("quote the user's own words")
         if _reported_failure(record):
-            raise StakesError("the verifier found the result failing; fix it in the next attempt instead")
+            raise StakesError("the evaluator found the result failing in use; fix it in the next attempt instead")
         state.atomic_write(waiver_path(run_id), user_words.strip() + "\n")
 
         def change(r: dict) -> None:
@@ -293,7 +294,7 @@ def waive_verification(run_id: str, session: str | None) -> dict:
             raise ValueError("present the user's waiver with present-waiver and wait for their reply first")
         words = waiver_path(run_id).read_text(encoding="utf-8")
         if _reported_failure(record):
-            raise StakesError("the verifier found the result failing; fix it in the next attempt instead")
+            raise StakesError("the evaluator found the result failing in use; fix it in the next attempt instead")
 
         def change(r: dict) -> None:
             state.finish_approval(r, "waiver", digest(words), required=True)
@@ -302,43 +303,40 @@ def waive_verification(run_id: str, session: str | None) -> dict:
         return state.update_run(run_id, change)
 
 
-def _verification(record: dict, n: int, verdict_file: Path) -> dict | None:
-    """The independent verifier's validated report for attempt n, or None when not required.
+def _verification(record: dict, verdict: dict) -> dict | None:
+    """The evaluator's validated end-to-end verification for the attempt, or None when not required.
 
-    A blocked verification is not an attempt failure: the environment, access or credentials it
-    needed must be resolved with the user first, like any tool failure. A failure the verifier
-    observed still counts after a waiver.
+    The evaluator verifies through fresh-context subagents and reports it in its verdict. A blocked
+    verification is not an attempt failure: the environment, access or credentials it needed must
+    be resolved with the user first, like any tool failure. An observed failure counts even after a waiver.
     """
     if not record.get("verification"):
         return None
-    path = packet_dir(record["id"], n) / VERIFICATION
-    report = state.read_json(path, None)
+    report = verdict.get("verification")
     if not state.verification_required(record) and not (isinstance(report, dict)
                                                          and report.get("outcome") == "failed"):
         return None
-    if report is None:
-        raise StakesError("the independent verifier has not written its report; run the verifier agent")
-    if not isinstance(report, dict) or isinstance(report.get("attempt"), bool) or report.get("attempt") != n:
-        raise ValueError(f"{VERIFICATION} must be an object for attempt {n}")
+    where = f"{VERDICT} verification"
+    if not isinstance(report, dict):
+        raise ValueError(f"{where} is missing: the evaluator must use the result end to end (through subagents) "
+                         "and report it")
     if report.get("outcome") not in VERIFICATION_OUTCOMES:
-        raise ValueError(f"{VERIFICATION}: outcome must be one of {', '.join(VERIFICATION_OUTCOMES)}")
+        raise ValueError(f"{where}: outcome must be one of {', '.join(VERIFICATION_OUTCOMES)}")
     for key in ("environment", "summary"):
         if not isinstance(report.get(key), str) or not report[key].strip():
-            raise ValueError(f"{VERIFICATION}: {key} must describe what the verifier did")
+            raise ValueError(f"{where}: {key} must describe what was done")
     if report["outcome"] == "blocked":
-        raise StakesError(f"the verifier could not use the result: {report['summary']} Pause and resolve this with "
-                          "the user, then rerun the verifier; only the user can waive verification")
+        raise StakesError(f"the evaluator could not use the result: {report['summary']} Pause and resolve this with "
+                          "the user, then rerun the evaluator; only the user can waive verification")
     scenarios = report.get("scenarios")
     if not isinstance(scenarios, list) or not scenarios or not all(
             isinstance(s, dict) and isinstance(s.get("passed"), bool)
             and all(isinstance(s.get(k), str) and s[k].strip() for k in ("goal", "steps", "observed"))
             for s in scenarios):
-        raise ValueError(f"{VERIFICATION}: scenarios must list each goal, the steps taken, what was observed "
+        raise ValueError(f"{where}: scenarios must list each goal, the steps taken, what was observed "
                          "and whether it passed")
     if (report["outcome"] == "passed") != all(s["passed"] for s in scenarios):
-        raise ValueError(f"{VERIFICATION}: outcome contradicts its scenarios")
-    if verdict_file.stat().st_mtime < path.stat().st_mtime:
-        raise StakesError("the verifier's report is newer than the evaluator's verdict; rerun the evaluator")
+        raise ValueError(f"{where}: outcome contradicts its scenarios")
     return report
 
 
@@ -581,7 +579,7 @@ def score(run_id: str, session: str | None) -> dict:
                 if not _valid_reviews(reviews):
                     raise StakesError("independent specialist reports are missing; run attach-reviews")
             result = evaluate_reviewed(rubric, checks, verdict, brief_path(run_id).read_text(encoding="utf-8"))
-            report = _verification(record, n, verdict_file)
+            report = _verification(record, verdict)
             if report is not None:
                 result["verification"] = {k: report[k] for k in ("outcome", "environment", "summary")}
                 result["retained"] = result["retained"] and report["outcome"] == "passed"

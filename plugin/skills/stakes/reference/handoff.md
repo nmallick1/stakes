@@ -9,7 +9,7 @@ Write these files in `paths.handoff`:
   beyond the user's request (the brief's `(added)` criteria, the plan's expansions, changes made
   during the work, and expansions the evaluator reported), each with its reason, and anything
   requested that was not delivered. Write `None` for an empty list. Then a **Verification** section:
-  where the independent verifier used the result, what it observed and its outcome, the resources
+  where the evaluator's subagents used the result, what they observed and the outcome, the resources
   created and whether they were removed, or the user's own words waiving it, stated plainly. Then
   the attempt handed off,
   automated check results,

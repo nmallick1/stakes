@@ -1,0 +1,134 @@
+{
+  "work_type": "document",
+  "profile": "Blog writer",
+  "criteria": [
+    {
+      "id": "reading-time", "title": "Reading time is 5 to 8 minutes at 238 words per minute (blog_check reading-time)", "level": "A", "weight": 2, "gate": "hard",
+      "anchors": {"0": "blog_check reading-time fails: the prose reads in under 5 or over 8 minutes at 238 wpm, or over 12 minutes in any case",
+                  "7": "blog_check reading-time passes: 5 to 8 minutes of prose, or up to 12 minutes only when the brief says why and the run widens --max-minutes accordingly"},
+      "sources": [
+        {"title": "How many words do we read per minute? A review and meta-analysis of reading rate (Brysbaert, 2019)", "url": "https://osf.io/preprints/psyarxiv/xynwg", "accessed": "2026-12-21"},
+        {"title": "The Optimal Post is 7 Minutes (Medium Data Lab)", "url": "https://medium.com/data-lab/the-optimal-post-is-7-minutes-74b9f41509b", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "ai-punctuation", "title": "No em dashes, stray en dashes, emoji overuse, decorative symbols, title-case headings or bold overuse (blog_check ai-punctuation)", "level": "A", "weight": 2, "gate": "hard",
+      "anchors": {"0": "blog_check ai-punctuation fails: an em dash, an en dash outside a numeric range, emoji in a heading or more than 2 in the post, a decorative symbol such as an arrow or check mark, a title-case heading, or bold sprinkled through the prose",
+                  "7": "blog_check ai-punctuation passes"},
+      "sources": [
+        {"title": "Wikipedia:Signs of AI writing", "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing", "accessed": "2026-12-21"},
+        {"title": "Contrasting Linguistic Patterns in Human and LLM-Generated News Text (Muñoz-Ortiz et al.)", "url": "https://arxiv.org/abs/2308.09067", "accessed": "2026-12-21"},
+        {"title": "Capitalization (Microsoft Writing Style Guide)", "url": "https://learn.microsoft.com/en-us/style-guide/capitalization", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "ai-phrases", "title": "No known AI-tell words, phrases, stacked hedges or repeated rule-of-three lists (blog_check ai-phrases)", "level": "A", "weight": 2, "gate": "hard",
+      "anchors": {"0": "blog_check ai-phrases fails: a listed tell such as delve, tapestry, testament, realm, 'it's not just X, it's Y', 'In today's fast-paced world' or 'In conclusion', or hedges or three-item lists above the per-1000-word allowance",
+                  "7": "blog_check ai-phrases passes"},
+      "sources": [
+        {"title": "Wikipedia:Signs of AI writing", "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing", "accessed": "2026-12-21"},
+        {"title": "Mapping the Increasing Use of LLMs in Scientific Papers (Liang et al., 2024)", "url": "https://arxiv.org/html/2404.01268v1", "accessed": "2026-12-21"},
+        {"title": "Delving into LLM-assisted writing in biomedical publications through excess vocabulary (Kobak et al.)", "url": "https://arxiv.org/abs/2406.07016", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "text-walls", "title": "No text walls: every paragraph is at most 5 sentences and 120 words (blog_check text-walls)", "level": "A", "weight": 1, "gate": "hard",
+      "anchors": {"0": "blog_check text-walls fails: a paragraph, list item or quote has more than 5 sentences or more than 120 words",
+                  "7": "blog_check text-walls passes"},
+      "sources": [
+        {"title": "How Chunking Helps Content Processing (Nielsen Norman Group)", "url": "https://www.nngroup.com/articles/chunking/", "accessed": "2026-12-21"},
+        {"title": "Writing for GOV.UK: Use clear language", "url": "https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/writing-guidelines/clear-language/", "accessed": "2026-12-21"},
+        {"title": "How Users Read on the Web (Nielsen Norman Group)", "url": "https://www.nngroup.com/articles/how-users-read-on-the-web/", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "visuals", "title": "At least one image or diagram per 500 words, each with alt text (blog_check visuals)", "level": "A", "weight": 1, "gate": "hard",
+      "anchors": {"0": "blog_check visuals fails: fewer visuals than one per 500 words of prose (minimum 1), or an image or diagram without alt text or caption",
+                  "7": "blog_check visuals passes"},
+      "sources": [
+        {"title": "Images Tutorial (W3C Web Accessibility Initiative)", "url": "https://www.w3.org/WAI/tutorials/images/", "accessed": "2026-12-21"},
+        {"title": "About Mermaid", "url": "https://mermaid.js.org/intro/", "accessed": "2026-12-21"},
+        {"title": "How Chunking Helps Content Processing (Nielsen Norman Group)", "url": "https://www.nngroup.com/articles/chunking/", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "sentence-rhythm", "title": "Short, varied sentences: average 8 to 22 words, standard deviation at least 4, none over 35 (blog_check sentence-rhythm)", "level": "A", "weight": 1, "gate": "hard",
+      "anchors": {"0": "blog_check sentence-rhythm fails: the average sentence is outside 8 to 22 words, lengths barely vary, or a sentence runs over 35 words",
+                  "7": "blog_check sentence-rhythm passes"},
+      "sources": [
+        {"title": "Sentence length: why 25 words is our limit (Inside GOV.UK)", "url": "https://insidegovuk.blog.gov.uk/2014/08/04/sentence-length-why-25-words-is-our-limit/", "accessed": "2026-12-21"},
+        {"title": "Contrasting Linguistic Patterns in Human and LLM-Generated News Text (Muñoz-Ortiz et al.)", "url": "https://arxiv.org/abs/2308.09067", "accessed": "2026-12-21"},
+        {"title": "Writing tips (Microsoft Writing Style Guide, global communications)", "url": "https://learn.microsoft.com/en-us/style-guide/global-communications/writing-tips", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "reads-as-human", "title": "An independent panel of fresh-context judges labels at least 80% of sections human-written", "level": "H", "weight": 3,
+      "anchors": {"0": "most section labels are 'AI-written', or the panel was not run",
+                  "4": "70 to 79% of section labels are 'human-written'",
+                  "7": "at least 80% of all section labels from the panel (5 judges by default, each in a fresh context, blind to the author, sections shuffled) are 'human-written'"},
+      "reason": "Whether prose reads as human needs independent readers. The evaluator runs the panel with fresh-context subagents and reports the label counts; a share below 80% human is reported as a concrete finding against this criterion, which blocks retention. Judges and detectors are imperfect, so the panel is a signal, not proof of authorship.",
+      "sources": [
+        {"title": "People who frequently use ChatGPT for writing tasks are accurate and robust detectors of AI-generated text (Russell et al., 2025)", "url": "https://arxiv.org/abs/2501.15654", "accessed": "2026-12-21"},
+        {"title": "All That's 'Human' Is Not Gold: Evaluating Human Evaluation of Generated Text (Clark et al., 2021)", "url": "https://aclanthology.org/2021.acl-long.565/", "accessed": "2026-12-21"},
+        {"title": "New AI classifier for indicating AI-written text (OpenAI; withdrawn for low accuracy)", "url": "https://openai.com/index/new-ai-classifier-for-indicating-ai-written-text/", "accessed": "2026-12-21"},
+        {"title": "GPT detectors are biased against non-native English writers (Liang et al., 2023)", "url": "https://arxiv.org/abs/2304.02819", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "one-idea", "title": "One focused idea, stated as a one-sentence takeaway in the brief", "level": "H", "weight": 2,
+      "anchors": {"0": "the post mixes several concepts, or the brief has no single takeaway",
+                  "4": "one main idea, with a tangent that belongs in another post",
+                  "7": "the brief states one takeaway in one sentence and every section serves it; other ideas are proposed as a separate series"},
+      "reason": "Whether every section serves one takeaway needs reading the post against the brief; no script can tell a supporting point from a second idea.",
+      "sources": [
+        {"title": "How Users Read on the Web (Nielsen Norman Group)", "url": "https://www.nngroup.com/articles/how-users-read-on-the-web/", "accessed": "2026-12-21"},
+        {"title": "Top 10 tips for Microsoft style and voice", "url": "https://learn.microsoft.com/en-us/style-guide/top-10-tips-style-voice", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "hook", "title": "The first five sentences hook the reader and deliver the takeaway", "level": "H", "weight": 2,
+      "anchors": {"0": "the opening is throat-clearing or generic and the takeaway appears late or never",
+                  "4": "the takeaway is in the opening but it does not make the reader curious",
+                  "7": "within the first five sentences the reader is curious and knows the punchline"},
+      "reason": "Whether an opening captures imagination is a reader judgment; position of the takeaway can be checked, its pull cannot.",
+      "sources": [
+        {"title": "How Long Do Users Stay on Web Pages? (Nielsen Norman Group)", "url": "https://www.nngroup.com/articles/how-long-do-users-stay-on-web-pages/", "accessed": "2026-12-21"},
+        {"title": "Inverted Pyramid: Writing for Comprehension (Nielsen Norman Group)", "url": "https://www.nngroup.com/articles/inverted-pyramid/", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "voice-and-engagement", "title": "First person, talking to the reader, in the user's own voice", "level": "H", "weight": 2,
+      "anchors": {"0": "impersonal, over-polished or generic; does not sound like the user",
+                  "4": "first person and readable, but flat in places or drifting from the user's voice notes",
+                  "7": "first person, speaks to the reader as 'you', conversational with contractions and varied rhythm, and matches the user's voice notes"},
+      "reason": "Voice, engagement and a match to the user's past posts need a reader's judgment against the saved voice notes.",
+      "sources": [
+        {"title": "Write Like You Talk (Paul Graham)", "url": "https://paulgraham.com/talk.html", "accessed": "2026-12-21"},
+        {"title": "Top 10 tips for Microsoft style and voice", "url": "https://learn.microsoft.com/en-us/style-guide/top-10-tips-style-voice", "accessed": "2026-12-21"},
+        {"title": "Use contractions (Microsoft Writing Style Guide)", "url": "https://learn.microsoft.com/en-us/style-guide/word-choice/use-contractions", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "truthful-experience", "title": "No invented anecdotes, numbers, quotes or screenshots", "level": "H", "weight": 3,
+      "anchors": {"0": "contains a story, figure, quote or screenshot the user did not provide or confirm",
+                  "4": "facts are real but a detail is embellished or unattributed",
+                  "7": "every story, number, quote and screenshot comes from the user or a cited source, and gaps were asked about rather than filled"},
+      "reason": "Whether experience is real needs tracing each claim back to what the user supplied; a single invented claim is a concrete finding.",
+      "sources": [
+        {"title": "SPJ Code of Ethics (Society of Professional Journalists)", "url": "https://www.spj.org/spj-code-of-ethics/", "accessed": "2026-12-21"},
+        {"title": "Creating helpful, reliable, people-first content (Google Search Central)", "url": "https://developers.google.com/search/docs/fundamentals/creating-helpful-content", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "visuals-fit", "title": "Real screenshots and accurate diagrams, placed where they replace words", "level": "H", "weight": 1,
+      "anchors": {"0": "a generated image poses as a screenshot, a diagram is wrong, or visuals are decorative",
+                  "4": "visuals are real and accurate but some are misplaced or add little",
+                  "7": "screenshots are real, diagrams match the text, each sits where it explains the point, and alt text describes what it shows"},
+      "reason": "Whether a screenshot is real and a diagram accurate and well placed needs looking at the visual in context.",
+      "sources": [
+        {"title": "Images Tutorial (W3C Web Accessibility Initiative)", "url": "https://www.w3.org/WAI/tutorials/images/", "accessed": "2026-12-21"},
+        {"title": "SPJ Code of Ethics (Society of Professional Journalists)", "url": "https://www.spj.org/spj-code-of-ethics/", "accessed": "2026-12-21"}
+      ]
+    }
+  ]
+}

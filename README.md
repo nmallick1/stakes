@@ -38,11 +38,13 @@ what to do with the result; Stakes won't push, open a PR or merge.
 
 For code, Stakes works as a **Principal software engineer** by default: system design, performance
 at scale and production-ready code. Ready-to-use rubrics cover that profile and **Security engineer**.
+For blog posts there's a **Blog writer**: one idea per post, a first-person voice, real stories
+and screenshots, and a panel of judges who should mostly take it for human writing.
 Approve one once; later runs reuse it.
 
-Before planning, Stakes looks at how things work today—the code and the app's telemetry, not just
-the docs. After the work, it uses the result the way a user would, and an independent verifier tries
-it again in an isolated environment. Only you can tell it to skip that.
+Before planning, Stakes looks at how things work today: the code and the app's telemetry, not just
+the docs. After the work, it uses the result the way a user would. Then the evaluator has its own
+subagents try it again in an isolated environment. Only you can tell it to skip that.
 
 Other integrations are in future scope.
 
@@ -55,6 +57,8 @@ Other integrations are in future scope.
   boundary.
 - Run state and memory stay on your machine, under `~/.stakes`.
 - Checks only prove what they test. Reviewer ratings are advisory.
+- The evaluator starts its own subagents, so your CLI has to allow nested subagents (in Copilot CLI,
+  see `subagents.maxDepth`). If it can't, the run pauses and asks you.
 
 The `stakes/` Python package is the original prototype; you don't need it to use the plugin. See
 [docs/prototype.md](docs/prototype.md).

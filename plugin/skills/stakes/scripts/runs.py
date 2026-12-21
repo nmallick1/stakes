@@ -399,10 +399,11 @@ def next_step(record: dict) -> str:
         if record.get("workflow_version") == 3:
             if record["work_type"] == "code" and not (folder / "packets" / f"attempt-{n}" / "peer-reviews.json").exists():
                 return f"step 5: obtain independent specialist reports for attempt {n}, then attach-reviews"
-            if state.verification_required(record) and not (folder / "packets" / f"attempt-{n}" / "verification.json").exists():
-                return (f"step 5: start the independent verifier for packets/attempt-{n} before the evaluator; "
-                        "if it is blocked, pause and resolve what it needs with the user")
             if not (folder / "packets" / f"attempt-{n}" / "verdict.json").exists():
+                if state.verification_required(record):
+                    return (f"step 5: ask the independent evaluator to review packets/attempt-{n} and use the result "
+                            "end to end through its own subagents, then score; if it is blocked, pause and resolve "
+                            "what it needs with the user")
                 return f"step 5: ask the independent evaluator to review packets/attempt-{n}, then score"
             return f"step 5: score the independent evaluator's findings for attempt {n}"
         if record.get("workflow_version") == 2:

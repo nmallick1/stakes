@@ -5,8 +5,7 @@ It denies, during an active stakes run:
   - the evaluator using any path outside its pending attempt's packet and its run's worktree (a
     search with no path counts as its working directory), using the shell, or writing anything but
     that packet's verdict.json. It is tied to exactly one run; if that is ambiguous it gets nothing;
-  - anyone else writing an evaluator verdict, and anyone but the verifier writing the independent
-    end-to-end verification report (the verifier only with a file tool, never the shell).
+  - anyone else writing an evaluator verdict.
 
 It also binds the calling session to a run whenever that session drives the run through the stakes
 CLI, because the hook always sees the session id and the CLI may not.
@@ -46,11 +45,8 @@ WRITE_TOOLS = {"edit", "create", "write", "multiedit", "notebookedit", "str_repl
 DEFAULT_ROOT_TOOLS = {"view", "read", "grep", "glob", "ls", "notebookread"}
 PATH_KEYS = ("path", "file_path", "filePath", "notebook_path", "paths", "directory", "dir")
 EVALUATOR = re.compile(r"^(?:stakes[:/])?evaluator$")
-VERIFIER = re.compile(r"^(?:stakes[:/])?verifier$")
 VERDICT = "verdict.json"
-VERIFICATION = "verification.json"
-# each packet result has one independent author; nobody else, and no shell command, may write it
-PROTECTED = {VERDICT: "evaluator", VERIFICATION: "verifier"}
+VERDICT_PATH = re.compile(r"/packets/attempt-\d+/verdict\.json$")
 STAKES_CLI = re.compile(r"stakes_run(?:\.py)?\b.*?--run[\s=]+[\"']?([0-9a-f]{6})\b", re.I)
 
 
@@ -97,7 +93,6 @@ def parse(payload: dict) -> dict:
         "args": args if isinstance(args, dict) else {"value": args},
         "cwd": str(payload.get("cwd") or ""),
         "evaluator": any(EVALUATOR.match(a) for a in agents),
-        "verifier": any(VERIFIER.match(a) for a in agents),
     }
 
 
@@ -167,15 +162,14 @@ def _evaluator_denial(call: dict, tool: str, structured: list[str], targets: lis
     return None
 
 
-def _writes_protected(name: str, call: dict, tool: str, command: str | None, text: str, structured: list[str],
-                      mentioned: list[str], runs_root: str) -> bool:
-    """Writing a packet result `name`: a file tool by its path, or a shell command that names it together
-    with a run location, or runs inside one (the command may change directory before writing, so its
-    starting directory alone is not enough)."""
+def _writes_verdict(call: dict, tool: str, command: str | None, text: str, structured: list[str],
+                    mentioned: list[str], runs_root: str) -> bool:
+    """Someone other than the evaluator writing a verdict: a file tool by its path, or a shell command
+    that names verdict.json together with a run location, or runs inside one (the command may change
+    directory before writing, so its starting directory alone is not enough)."""
     if tool in WRITE_TOOLS:
-        return any(_inside(p, runs_root) and re.search(rf"/packets/attempt-\d+/{re.escape(name)}$", p)
-                   for p in structured)
-    if command is None or name not in text:
+        return any(_inside(p, runs_root) and VERDICT_PATH.search(p) for p in structured)
+    if command is None or VERDICT not in text:
         return False
     cwd = _resolve(".", call["cwd"]) if call["cwd"] else ""
     return bool((cwd and _inside(cwd, runs_root)) or any(_inside(p, runs_root) for p in mentioned)
@@ -204,11 +198,8 @@ def decide(call: dict) -> str | None:
             if targets or tool in WRITE_TOOLS else None
         if reason:
             return reason
-    else:
-        for name, author in PROTECTED.items():
-            if (_writes_protected(name, call, tool, command, text, structured, mentioned, runs_root)
-                    and not (call.get(author) and command is None)):
-                return f"stakes: only the {author} writes {name}, and the shell may not touch it."
+    elif _writes_verdict(call, tool, command, text, structured, mentioned, runs_root):
+        return f"stakes: only the evaluator writes {VERDICT}, and the shell may not touch it."
 
     publishing = (command is not None and PUBLISH.search(command)) or PUBLISH_TOOL.search(call["tool"])
     if not publishing:

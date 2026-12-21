@@ -157,6 +157,8 @@ or prior verdict when applicable, and continue at `next`.
    production-grade bar of system design, performance at scale and operability. Choose another
    specialty, such as `Security engineer`, only when the task calls for it or the user asks.
    Stakes ships general rubrics for both; use these exact profile names when they fit the task.
+   For a blog post use the shipped `Blog writer` profile with the `document` work type. Write each
+   of its A checks as `python "<this skill's folder>/scripts/blog_check.py" <post> --check <criterion id>`.
    For every run read and apply [reference/professional-baseline.md](reference/professional-baseline.md).
    For coding work always read and apply [reference/coding-profile.md](reference/coding-profile.md)
    as a baseline, even if a reusable profile or rubric already exists. Add any missing dimensions
@@ -226,8 +228,8 @@ or prior verdict when applicable, and continue at `next`.
    Run and inspect `STAKES preflight-checks --run <id>`, then `STAKES lock-rubric --run <id>`.
    Save newly approved general criteria with `STAKES save-rubric --run <id>`.
 7. **Attempt.** Read [reference/attempts.md](reference/attempts.md) and follow it: work only in the
-   worktree, use the result end to end, `attempt-done`, `run-checks`, independent verifier and
-   evaluator, `score`. Repeat while the
+   worktree, use the result end to end, `attempt-done`, `run-checks`, independent evaluator (which
+   uses the result again through its own subagents), `score`. Repeat while the
    decision is `continue`.
 8. **Hand off.** Read [reference/handoff.md](reference/handoff.md) and follow it. Never push, open
    a PR, or merge: the user reviews and publishes.

@@ -76,8 +76,8 @@ The reviewer checked the whole plan; no unresolved findings.
 DOER_RECORD = "Ran hello.py locally; it printed hello."
 
 
-def verification(n, passed=True, outcome=None):
-    return {"attempt": n, "outcome": outcome or ("passed" if passed else "failed"),
+def verification(passed=True, outcome=None):
+    return {"outcome": outcome or ("passed" if passed else "failed"),
             "environment": "local build on the host", "summary": "Used the script as a user.",
             "scenarios": [{"goal": "AC-1", "steps": "Ran hello.py", "observed": "printed hello" if passed else
                            "crashed", "passed": passed}]}
@@ -176,7 +176,7 @@ class PluginTest(unittest.TestCase):
                 if record["work_type"] == "code":
                     scoring.attach_reviews(run_id, PEER_REPORTS, None)
                 if state.verification_required(state.get_run(run_id)):
-                    state.write_json(scoring.packet_dir(run_id, n) / scoring.VERIFICATION, verification(n, verified))
+                    verdict = {"verification": verification(verified), **verdict}
                 verdict = {"summary": "Independent review complete.",
                            "reviewed_criteria": [c["id"] for c in rubric.load(run_id)["criteria"]],
                            "advisory_scores": {c["id"]: {"score": 6, "reason": "Independent review"}
@@ -610,7 +610,6 @@ class ReviewedWorkflowTest(PluginTest):
         (Path(run["worktree"]) / "work.txt").write_text("first", encoding="utf-8")
         scoring.attempt_done(run["id"], None, DOER_RECORD)
         scoring.run_checks(run["id"], None)
-        state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERIFICATION, verification(1))
         with self.assertRaisesRegex(runs.StakesError, "evaluator has not written"):
             scoring.score(run["id"], None)
         finding = {"kind": "concrete", "severity": 5, "goal": "AC-1", "text": "Missing output",
@@ -618,7 +617,7 @@ class ReviewedWorkflowTest(PluginTest):
         state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERDICT,
                          {"attempt": 1, "summary": "Missing output.", "reviewed_criteria": ["acs", "quality"],
                           "advisory_scores": {"quality": {"score": 2, "reason": "Missing output"}},
-                          "findings": [finding]})
+                          "findings": [finding], "verification": verification()})
         with self.assertRaisesRegex(runs.StakesError, "specialist reports are missing"):
             scoring.score(run["id"], None)
         with self.assertRaisesRegex(runs.StakesError, "already reviewed"):
@@ -630,7 +629,7 @@ class ReviewedWorkflowTest(PluginTest):
         state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERDICT,
                          {"attempt": 1, "summary": "Missing output.", "reviewed_criteria": ["acs", "quality"],
                           "advisory_scores": {"quality": {"score": 2, "reason": "Missing output"}},
-                          "findings": [finding]})
+                          "findings": [finding], "verification": verification()})
         self.assertEqual(scoring.score(run["id"], None)["decision"], "continue")
         result = self.attempt(run["id"], {"findings": [
             {"kind": "subjective", "severity": 5, "text": "Alternative design"}]}, change="corrected")
@@ -667,7 +666,7 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertEqual(result["decision"], "retained")
         self.assertEqual(result["verification"], {"waived_by_user": words})
 
-    def test_independent_verification_decides_retention_not_the_doers_word(self):
+    def test_evaluators_own_verification_decides_retention_not_the_doers_word(self):
         run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])], version=3)
         with self.assertRaisesRegex(runs.StakesError, "--verification"):
             scoring.attempt_done(run["id"], None)
@@ -681,26 +680,20 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertEqual((packet / scoring.DOER_VERIFICATION).read_text(encoding="utf-8").strip(), DOER_RECORD)
         scoring.run_checks(run["id"], None)
         scoring.attach_reviews(run["id"], PEER_REPORTS, None)
-        self.assertIn("independent verifier", runs.next_step(state.get_run(run["id"])))
+        self.assertIn("its own subagents", runs.next_step(state.get_run(run["id"])))
         verdict = {"attempt": n, "summary": "Reviewed.", "reviewed_criteria": ["acs"], "advisory_scores": {},
                    "findings": []}
-        state.write_json(packet / scoring.VERDICT, verdict)
-        with self.assertRaisesRegex(runs.StakesError, "verifier has not written"):
-            scoring.score(run["id"], None)
-        state.write_json(packet / scoring.VERIFICATION, verification(n, outcome="blocked"))
-        with self.assertRaisesRegex(runs.StakesError, "could not use the result"):
-            scoring.score(run["id"], None)
-        state.write_json(packet / scoring.VERIFICATION, verification(n, passed=False))
+        for report, error in ((None, "verification is missing"),
+                              (verification(outcome="blocked"), "could not use the result"),
+                              ({**verification(), "outcome": "failed"}, "contradicts")):
+            with self.subTest(error=error):
+                state.write_json(packet / scoring.VERDICT, {**verdict, "verification": report} if report else verdict)
+                with self.assertRaisesRegex((runs.StakesError, ValueError), error):
+                    scoring.score(run["id"], None)
+        state.write_json(packet / scoring.VERDICT, {**verdict, "verification": verification(passed=False)})
         with self.assertRaisesRegex(runs.StakesError, "fix it in the next attempt"):
             scoring.present_waiver(run["id"], "skip it", None)
-        state.write_json(packet / scoring.VERIFICATION, {**verification(n), "outcome": "failed"})
-        with self.assertRaisesRegex(ValueError, "contradicts"):
-            scoring.score(run["id"], None)
-        state.write_json(packet / scoring.VERIFICATION, verification(n))
-        os.utime(packet / scoring.VERDICT, (0, 0))
-        with self.assertRaisesRegex(runs.StakesError, "rerun the evaluator"):
-            scoring.score(run["id"], None)
-        state.write_json(packet / scoring.VERDICT, verdict)
+        state.write_json(packet / scoring.VERDICT, {**verdict, "verification": verification()})
         result = scoring.score(run["id"], None)
         self.assertEqual(result["decision"], "retained")
         self.assertEqual(result["verification"]["outcome"], "passed")
@@ -713,9 +706,9 @@ class ReviewedWorkflowTest(PluginTest):
         scoring.run_checks(run_id, None)
         scoring.attach_reviews(run_id, PEER_REPORTS, None)
         packet = scoring.packet_dir(run_id, n)
-        state.write_json(packet / scoring.VERIFICATION, verification(n, outcome="blocked"))
         state.write_json(packet / scoring.VERDICT, {"attempt": n, "summary": "Reviewed.", "reviewed_criteria": ["acs"],
-                                                    "advisory_scores": {}, "findings": []})
+                                                    "advisory_scores": {}, "findings": [],
+                                                    "verification": verification(outcome="blocked")})
         with self.assertRaisesRegex(runs.StakesError, "could not use the result"):
             scoring.score(run_id, None)
         with self.assertRaisesRegex(ValueError, "present-waiver"):
@@ -1200,12 +1193,11 @@ class AttemptLoopTest(PluginTest):
 
 
 class GuardTest(PluginTest):
-    def decide(self, command=None, session="other", evaluator=False, tool="Bash", cwd=None, parent=None,
-               verifier=False, **args):
+    def decide(self, command=None, session="other", evaluator=False, tool="Bash", cwd=None, parent=None, **args):
         if command is not None:
             args["command"] = command
         return guard.decide({"session": session, "parent": parent, "tool": tool, "args": args,
-                             "cwd": str(cwd or self.tmp), "evaluator": evaluator, "verifier": verifier})
+                             "cwd": str(cwd or self.tmp), "evaluator": evaluator})
 
     def test_publishing_is_denied_only_while_a_run_is_active(self):
         run = self.new_run(session="s1")
@@ -1258,15 +1250,14 @@ class GuardTest(PluginTest):
                                          cwd=self.repo))
         self.assertIsNone(self.decide(tool="edit", path="notes.md", new_str=f"the evaluator writes {verdict}"))
 
-    def test_only_the_verifier_writes_its_report_and_never_by_shell(self):
-        run = self.new_run()
+    def test_evaluator_delegates_to_subagents_that_still_cannot_write_its_verdict(self):
+        run = self.new_run(session="s1")
         state.update_run(run["id"], lambda r: r.update(pending=1))
-        report = state.run_dir(run["id"]) / "packets" / "attempt-1" / "verification.json"
-        self.assertIsNotNone(self.decide(tool="Write", file_path=str(report)))
-        self.assertIsNotNone(self.decide(evaluator=True, tool="create", path=str(report)))
-        self.assertIsNone(self.decide(verifier=True, tool="create", path=str(report)))
-        self.assertIsNotNone(self.decide(f"echo {{}} > {report}", verifier=True))
-        self.assertIsNotNone(self.decide(verifier=True, tool="create", path=str(report.with_name("verdict.json"))))
+        packet = state.run_dir(run["id"]) / "packets" / "attempt-1"
+        self.assertIsNone(self.decide(evaluator=True, tool="task", session="e1", parent="s1",
+                                      prompt=f"Use the attempt in {packet} from a disposable worktree copy"))
+        self.assertIsNone(self.decide("npm start", session="sub", parent="e1", cwd=self.tmp))
+        self.assertIsNotNone(self.decide(session="sub", parent="e1", tool="create", path=str(packet / "verdict.json")))
 
     def test_patch_tool_allows_only_the_evaluators_own_verdict(self):
         run = self.new_run()
