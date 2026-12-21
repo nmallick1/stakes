@@ -40,8 +40,9 @@ End-to-end verification works this way whenever `meta.json` has a `verification`
 has not waived. Ask a subagent to use this attempt the way its audience would, with the brief's
 acceptance criteria as the scenarios and the approved plan's environment. Tell it:
 
-- Work from a disposable copy: `git -C <worktree> worktree add --detach <temp folder> <commit>`, and
-  remove it afterwards. Never change the run's worktree; scoring fails if it is dirty.
+- Use the run's worktree as it is: it is already checked out at this attempt's commit. Never edit,
+  commit or reset it, and delete any untracked file the app creates that `.gitignore` doesn't
+  cover; scoring refuses a worktree that no longer matches the attempt.
 - Deploy, if the plan calls for it, only to an isolated dev environment the user named. Never
   production, no anonymous registry pulls, no public access that is not part of the feature.
   Security settings are never relaxed to make a test pass.

@@ -97,11 +97,11 @@
       ]
     },
     {
-      "id": "voice-and-engagement", "title": "First person, talking to the reader, in the user's own voice", "level": "H", "weight": 2,
-      "anchors": {"0": "impersonal, over-polished or generic; does not sound like the user",
-                  "4": "first person and readable, but flat in places or drifting from the user's voice notes",
-                  "7": "first person, speaks to the reader as 'you', conversational with contractions and varied rhythm, and matches the user's voice notes"},
-      "reason": "Voice, engagement and a match to the user's past posts need a reader's judgment against the saved voice notes.",
+      "id": "voice-and-engagement", "title": "First person, talking to the reader, in the agreed voice", "level": "H", "weight": 2,
+      "anchors": {"0": "impersonal, over-polished or generic; ignores the saved voice notes",
+                  "4": "first person and readable, but flat in places or drifting from the saved voice notes",
+                  "7": "first person, speaks to the reader as 'you', conversational with contractions and varied rhythm, and matches the saved voice notes"},
+      "reason": "Voice and engagement need a reader's judgment against the saved voice notes, drawn from the user's posts or, for a new writer, well-received posts where they publish.",
       "sources": [
         {"title": "Write Like You Talk (Paul Graham)", "url": "https://paulgraham.com/talk.html", "accessed": "2026-12-21"},
         {"title": "Top 10 tips for Microsoft style and voice", "url": "https://learn.microsoft.com/en-us/style-guide/top-10-tips-style-voice", "accessed": "2026-12-21"},

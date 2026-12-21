@@ -38,7 +38,7 @@ start a new run for an approved changed plan rather than silently changing the c
    "Evaluate the stakes packet at `<packet path>`". Prefer a different model family or version if
    available; record when it is not. It writes the packet's `verdict.json`; do not write or alter it
    yourself. Unless the user waived end-to-end verification, the evaluator also uses the result
-   through its own fresh-context subagents, in a disposable copy and only in the environment the
+   through its own fresh-context subagents, in the run's worktree without changing it and only in the environment the
    user approved, and records what they observed in the verdict. If that verification is
    `blocked`, scoring pauses: resolve what it needs with the user (environment, access, credentials,
    or nested subagents being allowed), then run the evaluator again, or present the user's waiver if

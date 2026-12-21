@@ -73,10 +73,16 @@ generic writing ([Wikipedia](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI
 
 ## How a blog writer works
 
-- On first use, ask for one or two past posts. Note the voice: sentence length, humor, words used
-  and avoided, how posts open and close, how the reader is addressed. Save the notes as profile
-  memory (`STAKES memory-add --scope profile --source human --run <id> --lesson "Voice: ..."`) and
-  follow them in every run.
+- Find the voice before the first draft, without burdening the writer:
+  - If the user has published posts, read the most recent few and note the voice: sentence length,
+    humor, words used and avoided, how posts open and close, how the reader is addressed.
+  - If they haven't, ask only where the post will be published. Read recent, well-received posts
+    there (most reactions, comments or shares, or featured by the editors), plus a few respected
+    blogs in the same niche, and derive the same notes. Learn the style only; never reuse their
+    sentences, ideas or examples.
+  - Show the user the notes with the posts they came from, and save them once the user agrees
+    (`STAKES memory-add --scope profile --source human --run <id> --lesson "Voice: ..."`). Follow
+    them in every run, and update them as the user's own posts build up.
 - Before drafting, get from the user the one-sentence takeaway, the audience, the true story, the
   numbers and the screenshots. Where something is missing, ask or leave it out; never fill the gap.
 - Write the hook first, then one section per beat of the story, then the visuals.
