@@ -24,6 +24,44 @@ VAGUE = ("fast", "quick", "robust", "scalable", "user-friendly", "intuitive", "s
 REQ = re.compile(r"^\s*[-*]\s*R-(\d+)\s*:\s*(.+?)\s*->\s*(.*)$")
 AC = re.compile(r"^\s*[-*]\s*AC-(\d+)(\s*\(added\))?\s*:\s*(.+)$", re.I)
 SCOPE_LABELS = ("Beyond the request:", "Not delivered:")
+CURRENT_BEHAVIOR = "Current behavior:"
+END_TO_END = "End-to-end verification:"
+WAIVED = "Waived by user:"
+# What a doer might write to excuse itself; only the user can waive end-to-end verification.
+EXCUSE = re.compile(r"(?:none|n/?a|tbd|todo|not\s+(?:feasible|possible|applicable|needed|required)"
+                    r"|skip(?:ped)?|unknown|later|out of scope)\b", re.I)
+
+
+def labelled(lines: list[str], label: str) -> str | None:
+    """The text after `label` on the first line that starts with it (a list marker is allowed)."""
+    for line in lines:
+        m = re.match(rf"\s*(?:[-*]\s+)?{re.escape(label)}\s*(\S.*?)\s*$", line, re.I)
+        if m:
+            return m.group(1)
+    return None
+
+
+def plan_verification(text: str) -> dict:
+    """How the approved plan verifies the result end to end, or the user's own words waiving it."""
+    value = labelled(sections(text).get("evidence and verification", []), END_TO_END) or ""
+    waiver = re.match(rf"{re.escape(WAIVED)}\s*(\S.*)$", value, re.I)
+    return {"plan": None if waiver else value, "waived_by_user": waiver.group(1) if waiver else None}
+
+
+def _evidence_errors(parts: dict[str, list[str]]) -> list[str]:
+    lines = parts.get("evidence and verification", [])
+    errors = []
+    for label in (CURRENT_BEHAVIOR, END_TO_END):
+        value = labelled(lines, label)
+        if value is None:
+            errors.append(f"plan needs a ## Evidence and Verification section with a '{label}' line")
+        elif label == END_TO_END and value.casefold().startswith(WAIVED.casefold()):
+            if not value[len(WAIVED):].strip():
+                errors.append(f"'{WAIVED}' must quote the user's own words")
+        elif EXCUSE.match(value):
+            errors.append(f"'{label}' must say what was examined or how the result will be used; only the "
+                          f"user can waive end-to-end verification ('{WAIVED} <their words>')")
+    return errors
 
 
 def sections(text: str) -> dict[str, list[str]]:
@@ -167,11 +205,14 @@ def _plan_data(record: dict) -> tuple[str, str]:
             raise ValueError(f"plan needs a nonempty ## {heading.title()} section")
     if not record.get("pending") and not record["attempt"]:
         scope = parts.get("scope changes", [])
-        missing = [label for label in SCOPE_LABELS
-                   if not any(re.match(rf"\s*(?:[-*]\s+)?{re.escape(label)}\s*\S", line, re.I) for line in scope)]
+        missing = [label for label in SCOPE_LABELS if labelled(scope, label) is None]
         if missing:
             raise ValueError("plan needs a ## Scope Changes section listing "
                              + " and ".join(f"'{label}'" for label in missing) + " (write 'None' when empty)")
+        if record.get("workflow_version") == 3:
+            errors = _evidence_errors(parts)
+            if errors:
+                raise ValueError("\n".join(errors))
     rubric = rubrics.load(run_id)
     errors = rubrics.validate(rubric, record["work_type"], acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")),
                               human_assessment=True)
@@ -220,6 +261,8 @@ def confirm_plan(run_id: str, session: str | None) -> dict:
                 r["preflight_hash"] = None
             r["plan_hash"] = new
             r["approved_rubric_hash"] = rubric_hash
+            if r.get("workflow_version") == 3 and not r.get("attempt") and not r.get("pending"):
+                r["verification"] = plan_verification(plan_path(run_id).read_text(encoding="utf-8"))
             state.remember_session(r, session)
         return state.update_run(run_id, change)
 

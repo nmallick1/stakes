@@ -349,6 +349,9 @@ def next_step(record: dict) -> str:
                 current = brief.digest(brief.brief_path(record["id"]).read_text(encoding="utf-8"))
             elif pending == "question":
                 current = brief.digest(question_path(record["id"]).read_text(encoding="utf-8"))
+            elif pending == "waiver":
+                import scoring
+                current = brief.digest(scoring.waiver_path(record["id"]).read_text(encoding="utf-8"))
             elif pending == "rubric":
                 import rubric
                 current = rubric.fingerprint(rubric.load(record["id"]), record["brief_hash"])
@@ -396,10 +399,16 @@ def next_step(record: dict) -> str:
         if record.get("workflow_version") == 3:
             if record["work_type"] == "code" and not (folder / "packets" / f"attempt-{n}" / "peer-reviews.json").exists():
                 return f"step 5: obtain independent specialist reports for attempt {n}, then attach-reviews"
+            if state.verification_required(record) and not (folder / "packets" / f"attempt-{n}" / "verification.json").exists():
+                return (f"step 5: start the independent verifier for packets/attempt-{n} before the evaluator; "
+                        "if it is blocked, pause and resolve what it needs with the user")
             if not (folder / "packets" / f"attempt-{n}" / "verdict.json").exists():
                 return f"step 5: ask the independent evaluator to review packets/attempt-{n}, then score"
             return f"step 5: score the independent evaluator's findings for attempt {n}"
         if record.get("workflow_version") == 2:
             return f"step 5: record any required human assessments for attempt {n}, then score"
         return f"step 5: give packets/attempt-{n} to the evaluator, then score its verdict"
+    if state.verification_required(record):
+        return (f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}: implement, use the result end to "
+                "end, then attempt-done --verification <file>")
     return f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}"

@@ -214,26 +214,14 @@ def verify_locked(record: dict) -> dict:
     return rubric
 
 
-BUILTIN_DIR = Path(__file__).resolve().parent.parent / "rubrics"
-
-
-def _normalize(profile: str) -> str:
-    normalized = " ".join(profile.casefold().split())
-    if not normalized:
-        raise ValueError("profile is required")
-    return normalized
-
-
-def _slug(normalized: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")[:60] or "profile"
+BUILTIN_DIR = state.SKILL_DIR / "rubrics"
 
 
 def saved_path(work_type: str, profile: str | None = None) -> Path:
     if profile is None:
         return state.home() / "rubrics" / f"{work_type}.json"
-    normalized = _normalize(profile)
-    key = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
-    return state.home() / "rubrics" / f"{work_type}-{_slug(normalized)}-{key}.json"
+    _, slug, key = state.profile_key(profile)
+    return state.home() / "rubrics" / f"{work_type}-{slug}-{key}.json"
 
 
 def builtin(work_type: str, profile: str) -> dict | None:
@@ -241,12 +229,12 @@ def builtin(work_type: str, profile: str) -> dict | None:
 
     A shipped rubric is a seed, not an approval: the user approves it once like any new rubric.
     """
-    normalized = _normalize(profile)
-    path = BUILTIN_DIR / f"{work_type}-{_slug(normalized)}.json"
+    normalized, slug, _ = state.profile_key(profile)
+    path = BUILTIN_DIR / f"{work_type}-{slug}.json"
     if not path.is_file():
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
-    if _normalize(data["profile"]) != normalized or data["work_type"] != work_type:
+    if state.profile_key(data["profile"])[0] != normalized or data["work_type"] != work_type:
         return None
     criteria = list(data["criteria"])
     if data.get("extends"):

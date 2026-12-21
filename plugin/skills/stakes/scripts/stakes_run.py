@@ -31,6 +31,7 @@ def _paths(record: dict) -> dict:
     return {"run_dir": str(folder), "raw": str(folder / "raw.md"), "brief": str(folder / "brief.md"),
             "plan": str(folder / "private" / "plan.md"), "journal": str(folder / "private" / "journal.md"),
             "question": str(folder / "private" / "question.md"),
+            "waiver": str(folder / "private" / "waiver.md"),
             "rubric": str(folder / "rubric.json"), "handoff": str(folder / "handoff"),
             "worktree": record["worktree"]}
 
@@ -66,8 +67,16 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--cwd", default=".")
 
     for name in ("show", "resume", "check-brief", "present-brief", "confirm-brief", "present-rubric", "approve-rubric", "present-plan", "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks", "lock-rubric", "save-rubric",
-                 "attempt-done", "run-checks", "score"):
+                 "run-checks", "score"):
         sub.add_parser(name).add_argument("--run", required=True)
+    c = sub.add_parser("attempt-done", help="snapshot the next attempt with your end-to-end verification record")
+    c.add_argument("--run", required=True)
+    c.add_argument("--verification", help="file with where you used the result, the steps and what happened")
+    c = sub.add_parser("present-waiver", help="show the user's request to skip end-to-end verification for confirmation")
+    c.add_argument("--run", required=True)
+    c.add_argument("--user-words", required=True, help="the user's own words asking to skip it")
+    sub.add_parser("waive-verification", help="record the presented waiver after the user confirms it").add_argument(
+        "--run", required=True)
     sub.add_parser("delete", help="delete a paused or completed run").add_argument("--run", required=True)
     c = sub.add_parser("profile-show")
     c.add_argument("--name", required=True)
@@ -139,7 +148,8 @@ def _dispatch(args, session: str | None):
         return runs.delete_run(args.run)
     if cmd == "profile-show":
         path = profiles.path_for(args.name)
-        return {"path": str(path), "exists": path.exists()}
+        shipped = None if path.exists() else profiles.builtin_path(args.name)
+        return {"path": str(path), "exists": path.exists(), "builtin": str(shipped) if shipped else None}
     if cmd == "profile-save":
         return {"saved": str(profiles.save(args.name, Path(args.file).read_text(encoding="utf-8")))}
     if cmd == "check-brief-file":
@@ -185,7 +195,12 @@ def _dispatch(args, session: str | None):
         shipped = None if path.exists() or args.profile is None else rubric.builtin(args.work_type, args.profile)
         return {"path": str(path), "exists": path.exists(), "builtin": shipped}
     if cmd == "attempt-done":
-        return scoring.attempt_done(args.run, session)
+        record = Path(args.verification).read_text(encoding="utf-8") if args.verification else None
+        return scoring.attempt_done(args.run, session, record)
+    if cmd == "present-waiver":
+        return _show(scoring.present_waiver(args.run, args.user_words, session))
+    if cmd == "waive-verification":
+        return _show(scoring.waive_verification(args.run, session))
     if cmd == "run-checks":
         return scoring.run_checks(args.run, session)
     if cmd == "attach-reviews":

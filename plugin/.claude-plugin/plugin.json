@@ -1,7 +1,7 @@
 {
   "name": "stakes",
   "description": "A task-specific professional on a PIP prepares a reviewed plan for your approval and delivers work in up to two attempts, evaluated with automated checks and independent review against a standards-based rubric. Never publishes.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": { "name": "Nazeef Mallick", "url": "https://github.com/nmallick1" },
   "homepage": "https://github.com/nmallick1/stakes",
   "repository": "https://github.com/nmallick1/stakes",

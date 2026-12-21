@@ -83,8 +83,9 @@ only on material "above". If the host requires a question tool and does not perm
 questions, pause and disclose that limitation rather than assuming an answer or proceeding. Never
 change the user's host settings to disable the tool.
 
-For each brief, new or materially changed general rubric, and plan requiring approval, run its
-`present-*` command, then show the user the artifact's absolute path from `STAKES show` and its
+For each brief, new or materially changed general rubric, plan, and verification waiver requiring
+approval, run its `present-*` command, then show the user the artifact's absolute path from
+`STAKES show` and its
 complete content in a normal assistant response. For a rubric, also summarize its criteria, score
 anchors, checks, and cited sources in human-readable language. State that they can reply normally,
 then stop and wait.
@@ -104,7 +105,8 @@ that require no user decision, report the reason and pause as usual.
 
 On the next message, use language understanding and context, not keywords, to distinguish clear
 approval, requested changes, answers, and unrelated or ambiguous messages. Check `STAKES show --run <id>`
-first. On clear approval, use the matching `confirm-brief`, `approve-rubric`, or `confirm-plan`
+first. On clear approval, use the matching `confirm-brief`, `approve-rubric`, `confirm-plan` or
+`waive-verification`
 command and continue the same run. For a clear answer to a pending question, record the question
 and the user's own answer and decision in `paths.journal`, call `STAKES resolve-question --run <id>`, and act on it
 without treating it as blanket approval. Respect a refusal. For changes, revise and independently review as appropriate,
@@ -147,11 +149,15 @@ or prior verdict when applicable, and continue at `next`.
 4. **Choose and reuse a professional.** Select one accountable professional and specialty or
    jurisdiction; other disciplines can review and the user may override the choice. Use
    the previous run's suggested profile when appropriate after a restart. Use
-   `STAKES profile-show --name "<name>"`. Read the existing profile if present; otherwise draft
+   `STAKES profile-show --name "<name>"`. Read the existing profile, or the shipped profile at
+   `builtin`, if present; otherwise draft
    a reusable Markdown profile covering the role's responsibilities and quality standards, save
    it in a temporary file, then `STAKES profile-save --name "<name>" --file <file>`.
-   Stakes ships general rubrics for code work by a `Principal software engineer` or a
-   `Security engineer`; use these exact profile names when they fit the task.
+   For code work the default professional is the shipped `Principal software engineer`, held to a
+   production-grade bar of system design, performance at scale and operability. Choose another
+   specialty, such as `Security engineer`, only when the task calls for it or the user asks.
+   Stakes ships general rubrics for both; use these exact profile names when they fit the task.
+   For every run read and apply [reference/professional-baseline.md](reference/professional-baseline.md).
    For coding work always read and apply [reference/coding-profile.md](reference/coding-profile.md)
    as a baseline, even if a reusable profile or rubric already exists. Add any missing dimensions
    to this run's rubric and obtain approval rather than silently weakening an existing rubric.
@@ -174,6 +180,14 @@ or prior verdict when applicable, and continue at `next`.
    adjacent defect), each with its reason. On a `Not delivered:` line list anything requested that
    will not be delivered. Write `None` when a list is empty. Present Scope Changes right after
    the summary.
+   Before planning, establish how things work today from the source of truth, not documentation
+   alone (see the baseline). Add an `## Evidence and Verification` section with a
+   `Current behavior:` line (what you examined, such as code and telemetry, and what it showed,
+   including any documentation that disagreed) and an `End-to-end verification:` line (where and how
+   the result will be used as its audience would; for deployment, the isolated environment and the
+   access or credentials you need from the user). Never excuse yourself from either. Only the user
+   can waive end-to-end verification: write `Waived by user: <their own words>`, and call the waiver
+   out when presenting the plan. Plan reviewers check this section.
    Include the full scope, deliverables, approach, alternatives, trade-offs, reuse, edge cases,
    risks, checks and AC mapping. For every task, consider whether one manageable unit or multiple
    logically grouped units would improve delivery and review. Choose units appropriate to the
@@ -212,7 +226,8 @@ or prior verdict when applicable, and continue at `next`.
    Run and inspect `STAKES preflight-checks --run <id>`, then `STAKES lock-rubric --run <id>`.
    Save newly approved general criteria with `STAKES save-rubric --run <id>`.
 7. **Attempt.** Read [reference/attempts.md](reference/attempts.md) and follow it: work only in the
-   worktree, `attempt-done`, `run-checks`, independent evaluator, `score`. Repeat while the
+   worktree, use the result end to end, `attempt-done`, `run-checks`, independent verifier and
+   evaluator, `score`. Repeat while the
    decision is `continue`.
 8. **Hand off.** Read [reference/handoff.md](reference/handoff.md) and follow it. Never push, open
    a PR, or merge: the user reviews and publishes.

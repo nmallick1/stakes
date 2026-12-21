@@ -17,6 +17,12 @@ A packet folder path, `.../packets/attempt-N/`, containing:
 - `checks.json`: results of the code checks (levels A and B).
 - `peer-reviews.json`: for coding work, verbatim reports from independent specialists on quality,
   simplicity, robustness, scalability and maintainability.
+- `verification.json`: when the plan included end-to-end verification, the independent verifier's
+  report of using the result as its audience would. `meta.json` shows the approved verification or
+  the user's own words waiving it.
+- `doer-verification.md`: the doer's own account of using the result. These are claims, not
+  evidence; rely on the verifier's observations, and treat a contradiction between the two as a
+  concrete finding.
 - `meta.json`: the attempt number and the worktree path, where you may read the full files.
 
 Read only the packet and the worktree, and always give file and search tools an explicit absolute
@@ -43,6 +49,10 @@ or evidenced material security issue as a nit. Report uncertainty honestly.
 Also report each change in the diff that goes beyond the brief's acceptance criteria as a
 `subjective` finding naming the change, so the user sees every expansion. Such a finding does not
 block unless it causes a material problem that meets the rule above.
+
+Rate end-to-end and current-behavior criteria from the verifier's observations and the code, not
+from the doer's account or repository documentation, which may have drifted. A failed verification
+already blocks retention; report what it means for the agreed criteria.
 
 Write `verdict.json`:
 

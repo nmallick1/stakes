@@ -36,14 +36,21 @@ Review the brief, rubric and plan before work starts. Stakes works in a separate
 the checks you approved and gets independent reviews. It can make one correction attempt. You decide
 what to do with the result; Stakes won't push, open a PR or merge.
 
-Ready-to-use code rubrics cover **Principal software engineer** and **Security engineer**. Approve
-one once; later runs reuse it.
+For code, Stakes works as a **Principal software engineer** by default: system design, performance
+at scale and production-ready code. Ready-to-use rubrics cover that profile and **Security engineer**.
+Approve one once; later runs reuse it.
+
+Before planning, Stakes looks at how things work today—the code and the app's telemetry, not just
+the docs. After the work, it uses the result the way a user would, and an independent verifier tries
+it again in an isolated environment. Only you can tell it to skip that.
 
 Other integrations are in future scope.
 
 ## Safety and limits
 
 - Checks run on your machine after you approve them; Stakes isn't a sandbox.
+- Deployments for testing go only to an isolated environment you approve, never production, with no
+  anonymous or public access.
 - A guard hook helps stop publishing commands during a run. It's a guardrail, not a security
   boundary.
 - Run state and memory stay on your machine, under `~/.stakes`.

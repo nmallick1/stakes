@@ -5,6 +5,7 @@ STAKES_HOME overrides the default ~/.stakes (used by tests).
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -24,14 +25,31 @@ WAITING_BRIEF = "waiting for brief confirmation"
 WAITING_RUBRIC = "waiting for rubric approval"
 WAITING_PLAN = "waiting for plan approval"
 WAITING_QUESTION = "waiting for user response"
+WAITING_WAIVER = "waiting for the user to confirm skipping end-to-end verification"
 WAITING_APPROVAL = {"brief": WAITING_BRIEF, "rubric": WAITING_RUBRIC, "plan": WAITING_PLAN,
-                    "question": WAITING_QUESTION}
+                    "question": WAITING_QUESTION, "waiver": WAITING_WAIVER}
 LOCK_TIMEOUT_S = 30.0
 SESSION_ENV = ("COPILOT_AGENT_SESSION_ID", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID")
 
 
 def home() -> Path:
     return Path(os.environ.get("STAKES_HOME") or Path.home() / ".stakes").resolve()
+
+
+SKILL_DIR = Path(__file__).resolve().parent.parent
+
+
+def profile_key(name: str) -> tuple[str, str, str]:
+    """A professional profile's normalized name, file-name slug and short hash.
+
+    Saved profiles and rubrics are keyed by slug and hash so distinct names never collide; shipped
+    ones by slug alone, and they record their name so a lookup can confirm the match.
+    """
+    normalized = " ".join(name.casefold().split())
+    if not normalized:
+        raise ValueError("profile is required")
+    slug = re.sub(r"[^a-z0-9]+", "-", normalized).strip("-")[:60] or "profile"
+    return normalized, slug, hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
 
 
 def run_dir(run_id: str) -> Path:
@@ -176,6 +194,12 @@ def remember_session(record: dict, session: str | None) -> None:
     """Keep every session id that worked on the run, most recent first."""
     if session:
         record["sessions"] = [session] + [s for s in record.get("sessions", []) if s != session]
+
+
+def verification_required(record: dict) -> bool:
+    """Whether the approved plan requires independent end-to-end verification the user has not waived."""
+    plan = record.get("verification")
+    return bool(plan and not plan.get("waived_by_user"))
 
 
 def pending_approval(record: dict) -> str | None:

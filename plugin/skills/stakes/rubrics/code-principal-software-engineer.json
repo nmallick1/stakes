@@ -56,14 +56,37 @@
       ]
     },
     {
-      "id": "independent-quality", "title": "Robustness, scalability and long-term maintainability", "level": "H", "weight": 2,
-      "anchors": {"0": "fragile under realistic failures or load, or hard to maintain",
-                  "4": "sound for expected use; some failure modes or limits unaddressed",
-                  "7": "handles realistic failures and scale, is observable, and is easy to maintain"},
-      "reason": "Failure modes, scale limits and maintainability depend on the deployment and codebase and need independent expert review.",
+      "id": "independent-quality", "title": "Production-grade performance, robustness, scalability and maintainability", "level": "H", "weight": 3,
+      "anchors": {"0": "slow, fragile or wasteful at the product's real scale, or hard to maintain",
+                  "4": "sound for expected use; some performance limits or failure modes unaddressed",
+                  "7": "performs at the expected scale, handles realistic failures, is observable and easy to maintain"},
+      "reason": "Performance at real scale, failure modes and maintainability depend on the deployment and codebase and need independent expert review.",
       "sources": [
         {"title": "Site Reliability Engineering: Addressing Cascading Failures", "url": "https://sre.google/sre-book/addressing-cascading-failures/", "accessed": "2026-12-18"},
-        {"title": "AWS Well-Architected Framework: Reliability Pillar", "url": "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/welcome.html", "accessed": "2026-12-18"}
+        {"title": "AWS Well-Architected Framework: Reliability Pillar", "url": "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/welcome.html", "accessed": "2026-12-18"},
+        {"title": "AWS Well-Architected Framework: Performance Efficiency Pillar", "url": "https://docs.aws.amazon.com/wellarchitected/latest/performance-efficiency-pillar/welcome.html", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "current-behavior", "title": "Current behavior established from code and telemetry, not documentation alone", "level": "H", "weight": 2,
+      "anchors": {"0": "the change rests on assumptions or documentation about how the product behaves today",
+                  "4": "checked against the code; production telemetry or relevant mismatches not considered",
+                  "7": "claims about current behavior are backed by the code and production telemetry, and documentation mismatches are disclosed"},
+      "reason": "Whether the work rested on real evidence about current behavior needs reading it against the code and telemetry.",
+      "sources": [
+        {"title": "Site Reliability Engineering: Monitoring Distributed Systems", "url": "https://sre.google/sre-book/monitoring-distributed-systems/", "accessed": "2026-12-21"},
+        {"title": "Software Engineering at Google, Chapter 10: Documentation", "url": "https://abseil.io/resources/swe-book/html/ch10.html", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "end-to-end-verified", "title": "Works end to end for its users, verified independently", "level": "H", "weight": 3,
+      "anchors": {"0": "not used as a user would, or the independent verifier found it broken",
+                  "4": "the main path works in use; important user scenarios or error paths unverified",
+                  "7": "the independent verifier used the change in an isolated environment and every user-visible acceptance criterion worked"},
+      "reason": "Whether a change works in use is established by the independent verifier's observations, which the evaluator weighs against the brief.",
+      "sources": [
+        {"title": "Software Engineering at Google, Chapter 14: Larger Testing", "url": "https://abseil.io/resources/swe-book/html/ch14.html", "accessed": "2026-12-21"},
+        {"title": "Software Engineering at Google, Chapter 11: Testing Overview", "url": "https://abseil.io/resources/swe-book/html/ch11.html", "accessed": "2026-12-21"}
       ]
     },
     {

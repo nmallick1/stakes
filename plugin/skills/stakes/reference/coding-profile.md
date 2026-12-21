@@ -11,8 +11,30 @@ work warrants, in addition to the required independent plan and final reviews. S
 recommend targeted tests; run them or delegate them to an appropriately permitted agent only
 after the user's approval to execute project code.
 
-Understand how the feature works today from the code together with its existing logs and telemetry,
-where they are available and the user permits access, from design and planning onward.
+Apply [professional-baseline.md](professional-baseline.md) as follows for code.
+
+The code, its configuration, its test results and the app's telemetry are the source of truth.
+Repository Markdown, design documents and comments are leads to verify, not facts. Before planning,
+examine the app's production telemetry and logs together with the code to understand how the
+feature behaves in production. This matters most for bug fixes and changes to existing features,
+and still applies to new features: understand how the product works today and how the new feature
+will interact and integrate with the rest of it. You may query telemetry and logs without asking;
+keep queries read-only. Never write personal data from them to any file or persist it; record
+findings as summaries.
+
+After coding, use the change end to end, as an end user: run it locally or deploy it, whichever the
+repository's practice calls for, and exercise the feature itself. This is separate from the unit,
+integration or smoke tests in the project, and it is required: code that only compiles and passes
+tests can still be unusable. Ask the user for the deployment target and any access or credentials
+you need. Only the user can waive end-to-end verification, in their own words.
+
+Deployment for verification is never to production. Use only an isolated environment the user
+approved: contained, reachable only by the developer and unreachable from production. Security is
+never relaxed, even in development: no anonymous or public access (for example no anonymous pull or
+push on a container registry, no public blob access, no open management ports), managed identity or
+role-based access instead of keys where available, and least privilege throughout. Supply-chain
+attacks exploit even a brief lapse. Never write credentials to any file. Remove the resources you
+create, or list each one that remains in the handoff.
 
 Respect repository conventions. Repositories deviate from established standards for historical
 reasons you may not know, so do not assume the standard must win. In the plan, list each deviation
@@ -43,6 +65,9 @@ The rubric must explicitly cover these dimensions, including the actual acceptan
 - Simplicity of the resulting solution.
 - Observability: logging and telemetry that follow repository conventions and exclude sensitive data.
 - Acknowledgement of repository conventions and confirmed handling of deviations from standards.
+- Current behavior established from code and telemetry rather than documentation alone.
+- The change working end to end for its users, verified independently.
+- Performance at the expected scale and production readiness.
 
 Use meaningful automated checks wherever possible; never claim an automated proxy measures what it
 does not. For remaining H criteria the independent evaluator provides an advisory 0-7 rating

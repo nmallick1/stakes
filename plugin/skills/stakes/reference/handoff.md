@@ -8,7 +8,10 @@ Write these files in `paths.handoff`:
 - `summary.md`: outcome (`retained` or `fired`), then a **Scope** section: what was delivered
   beyond the user's request (the brief's `(added)` criteria, the plan's expansions, changes made
   during the work, and expansions the evaluator reported), each with its reason, and anything
-  requested that was not delivered. Write `None` for an empty list. Then the attempt handed off,
+  requested that was not delivered. Write `None` for an empty list. Then a **Verification** section:
+  where the independent verifier used the result, what it observed and its outcome, the resources
+  created and whether they were removed, or the user's own words waiving it, stated plainly. Then
+  the attempt handed off,
   automated check results,
   advisory ratings with reasons, reviewer findings and evidence, including disputed or subjective
   matters, and any remaining
@@ -46,7 +49,8 @@ the intended follow-up. Account for the project's merge method when describing l
 
 Then tell the user, briefly:
 
-1. the outcome, what was delivered beyond the request and anything not delivered, automated
+1. the outcome, what was delivered beyond the request and anything not delivered, how the result
+   was verified end to end (or that the user waived it), automated
    results, reviewer findings (including disputed and subjective ones) and any unmeasured quality;
 2. the branch (`stakes/<id>`) and worktree path, and the handoff folder;
 3. how to look at it: `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> diff <base>`;

@@ -35,6 +35,14 @@ rather than assuming a software system. For any requested system assessment, inc
 scope, assumptions, alternatives and trade-offs, evidence gaps, and findings even when no problems
 are found.
 
+Whatever your role, when reviewing a plan also check its `## Evidence and Verification` section:
+
+- Is current behavior established from the source of truth (for code: the code, its configuration
+  and production telemetry)? Flag any claim that rests only on documentation, which often drifts.
+- Will the result actually be used end to end as its audience would, beyond the project's tests?
+  For deployment, is the environment isolated, unreachable from production and free of anonymous or
+  public access? Flag anything that looks like the doer excusing itself; only the user can waive it.
+
 Rules:
 
 - Report only real problems you can point at. Each finding has a severity 0-7 (0-2 nit, 3-4 should

@@ -65,11 +65,22 @@ Implement the agreed greeting.
 ## Scope Changes
 - Beyond the request: None
 - Not delivered: None
+## Evidence and Verification
+- Current behavior: hello.py does not exist yet; confirmed from the repository tree.
+- End-to-end verification: run hello.py locally and read its output.
 ## Detailed Plan
 Implement AC-1 and AC-2 and run their checks.
 ## Independent Review
 The reviewer checked the whole plan; no unresolved findings.
 """
+DOER_RECORD = "Ran hello.py locally; it printed hello."
+
+
+def verification(n, passed=True, outcome=None):
+    return {"attempt": n, "outcome": outcome or ("passed" if passed else "failed"),
+            "environment": "local build on the host", "summary": "Used the script as a user.",
+            "scenarios": [{"goal": "AC-1", "steps": "Ran hello.py", "observed": "printed hello" if passed else
+                           "crashed", "passed": passed}]}
 
 
 def criterion(cid, level="A", weight=1, **extra):
@@ -155,15 +166,17 @@ class PluginTest(unittest.TestCase):
         rubric.lock(run["id"], None)
         return run
 
-    def attempt(self, run_id, verdict, change="x"):
+    def attempt(self, run_id, verdict, change="x", verified=True):
         record = state.get_run(run_id)
         (Path(record["worktree"]) / "work.txt").write_text(change)
-        n = scoring.attempt_done(run_id, None)["attempt"]
+        n = scoring.attempt_done(run_id, None, DOER_RECORD)["attempt"]
         scoring.run_checks(run_id, None)
         if record.get("workflow_version") != 2:
             if record.get("workflow_version") == 3:
                 if record["work_type"] == "code":
                     scoring.attach_reviews(run_id, PEER_REPORTS, None)
+                if state.verification_required(state.get_run(run_id)):
+                    state.write_json(scoring.packet_dir(run_id, n) / scoring.VERIFICATION, verification(n, verified))
                 verdict = {"summary": "Independent review complete.",
                            "reviewed_criteria": [c["id"] for c in rubric.load(run_id)["criteria"]],
                            "advisory_scores": {c["id"]: {"score": 6, "reason": "Independent review"}
@@ -522,7 +535,7 @@ class UserResponseTest(IntakeHelpers, PluginTest):
             scoring.preflight_checks(run_id, "s1")
         runs.resolve_question(run_id, "s1")
         (Path(run["worktree"]) / "work.txt").write_text("work")
-        scoring.attempt_done(run_id, "s1")
+        scoring.attempt_done(run_id, "s1", DOER_RECORD)
         runs.present_question(run_id, "s1")
         with self.assertRaisesRegex(runs.StakesError, "run is paused"):
             scoring.run_checks(run_id, "s1")
@@ -595,8 +608,9 @@ class ReviewedWorkflowTest(PluginTest):
         run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")],
                              version=3)
         (Path(run["worktree"]) / "work.txt").write_text("first", encoding="utf-8")
-        scoring.attempt_done(run["id"], None)
+        scoring.attempt_done(run["id"], None, DOER_RECORD)
         scoring.run_checks(run["id"], None)
+        state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERIFICATION, verification(1))
         with self.assertRaisesRegex(runs.StakesError, "evaluator has not written"):
             scoring.score(run["id"], None)
         finding = {"kind": "concrete", "severity": 5, "goal": "AC-1", "text": "Missing output",
@@ -624,6 +638,100 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertEqual(result["attempt"], 2)
         self.assertEqual(result["unassessed"], ["quality"])
         self.assertFalse(result["findings"][0]["blocking"])
+
+    def test_plan_cannot_excuse_itself_from_evidence_and_verification(self):
+        run = self.new_run(version=3)
+        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
+        brief.confirm(run["id"], None)
+        state.write_json(rubric.rubric_path(run["id"]), {
+            "work_type": "code", "criteria": [criterion("acs", ac=["AC-1", "AC-2"])]})
+        rubric.approve(run["id"], None)
+        e2e = "- End-to-end verification: run hello.py locally and read its output."
+        current = "- Current behavior: hello.py does not exist yet; confirmed from the repository tree."
+        for old, new, error in ((e2e, "- End-to-end verification: Not feasible: no environment", "only the user"),
+                                (e2e, "- End-to-end verification: Waived by user:", "user's own words"),
+                                (e2e, "", "End-to-end verification"),
+                                (current, "- Current behavior: N/A", "Current behavior")):
+            with self.subTest(new=new):
+                brief.plan_path(run["id"]).write_text(PLAN.replace(old, new), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    brief.confirm_plan(run["id"], None)
+        words = '"skip the testing, it is a one-line fix"'
+        brief.plan_path(run["id"]).write_text(PLAN.replace(e2e, f"- End-to-end verification: Waived by user: {words}"),
+                                              encoding="utf-8")
+        self.assertEqual(brief.confirm_plan(run["id"], None)["verification"],
+                         {"plan": None, "waived_by_user": words})
+        scoring.preflight_checks(run["id"], None)
+        rubric.lock(run["id"], None)
+        result = self.attempt(run["id"], {"findings": []})
+        self.assertEqual(result["decision"], "retained")
+        self.assertEqual(result["verification"], {"waived_by_user": words})
+
+    def test_independent_verification_decides_retention_not_the_doers_word(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])], version=3)
+        with self.assertRaisesRegex(runs.StakesError, "--verification"):
+            scoring.attempt_done(run["id"], None)
+        result = self.attempt(run["id"], {"findings": []}, verified=False)
+        self.assertEqual(result["decision"], "continue")
+        self.assertEqual(result["verification"]["outcome"], "failed")
+
+        (Path(run["worktree"]) / "work.txt").write_text("second")
+        n = scoring.attempt_done(run["id"], None, DOER_RECORD)["attempt"]
+        packet = scoring.packet_dir(run["id"], n)
+        self.assertEqual((packet / scoring.DOER_VERIFICATION).read_text(encoding="utf-8").strip(), DOER_RECORD)
+        scoring.run_checks(run["id"], None)
+        scoring.attach_reviews(run["id"], PEER_REPORTS, None)
+        self.assertIn("independent verifier", runs.next_step(state.get_run(run["id"])))
+        verdict = {"attempt": n, "summary": "Reviewed.", "reviewed_criteria": ["acs"], "advisory_scores": {},
+                   "findings": []}
+        state.write_json(packet / scoring.VERDICT, verdict)
+        with self.assertRaisesRegex(runs.StakesError, "verifier has not written"):
+            scoring.score(run["id"], None)
+        state.write_json(packet / scoring.VERIFICATION, verification(n, outcome="blocked"))
+        with self.assertRaisesRegex(runs.StakesError, "could not use the result"):
+            scoring.score(run["id"], None)
+        state.write_json(packet / scoring.VERIFICATION, verification(n, passed=False))
+        with self.assertRaisesRegex(runs.StakesError, "fix it in the next attempt"):
+            scoring.present_waiver(run["id"], "skip it", None)
+        state.write_json(packet / scoring.VERIFICATION, {**verification(n), "outcome": "failed"})
+        with self.assertRaisesRegex(ValueError, "contradicts"):
+            scoring.score(run["id"], None)
+        state.write_json(packet / scoring.VERIFICATION, verification(n))
+        os.utime(packet / scoring.VERDICT, (0, 0))
+        with self.assertRaisesRegex(runs.StakesError, "rerun the evaluator"):
+            scoring.score(run["id"], None)
+        state.write_json(packet / scoring.VERDICT, verdict)
+        result = scoring.score(run["id"], None)
+        self.assertEqual(result["decision"], "retained")
+        self.assertEqual(result["verification"]["outcome"], "passed")
+
+    def test_user_can_waive_a_blocked_verification_only_by_confirming_it(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])], version=3)
+        run_id = run["id"]
+        (Path(run["worktree"]) / "work.txt").write_text("work")
+        n = scoring.attempt_done(run_id, None, DOER_RECORD)["attempt"]
+        scoring.run_checks(run_id, None)
+        scoring.attach_reviews(run_id, PEER_REPORTS, None)
+        packet = scoring.packet_dir(run_id, n)
+        state.write_json(packet / scoring.VERIFICATION, verification(n, outcome="blocked"))
+        state.write_json(packet / scoring.VERDICT, {"attempt": n, "summary": "Reviewed.", "reviewed_criteria": ["acs"],
+                                                    "advisory_scores": {}, "findings": []})
+        with self.assertRaisesRegex(runs.StakesError, "could not use the result"):
+            scoring.score(run_id, None)
+        with self.assertRaisesRegex(ValueError, "present-waiver"):
+            scoring.waive_verification(run_id, None)
+        code, _, error = self.cli("present-waiver", "--run", run_id, "--user-words", " ")
+        self.assertNotEqual(code, 0)
+        self.assertIn("own words", error)
+        code, out, error = self.cli("present-waiver", "--run", run_id, "--user-words", "I'll test it myself")
+        self.assertEqual(code, 0, error)
+        self.assertEqual(json.loads(out)["run"]["reason"], state.WAITING_WAIVER)
+        self.assertIn("waiting for the user's response to the waiver", runs.next_step(state.get_run(run_id)))
+        code, _, error = self.cli("waive-verification", "--run", run_id)
+        self.assertEqual(code, 0, error)
+        result = scoring.score(run_id, None)
+        self.assertEqual(result["decision"], "retained")
+        self.assertEqual(result["verification"], {"waived_by_user": "I'll test it myself"})
 
     def test_restart_preserves_history_and_task_lessons_at_original_base(self):
         run = self.new_run(version=3)
@@ -662,6 +770,19 @@ class ReviewedWorkflowTest(PluginTest):
         with self.assertRaisesRegex(ValueError, "already exists"):
             profiles.save("travel agent", "replacement")
         self.assertIn("Book appropriate journeys", path.read_text(encoding="utf-8"))
+
+    def test_principal_engineer_profile_ships_until_the_user_saves_their_own(self):
+        def show(name):
+            code, out, err = self.cli("profile-show", "--name", name)
+            self.assertEqual(code, 0, err)
+            return json.loads(out)
+
+        shipped = show("principal  SOFTWARE engineer")
+        self.assertFalse(shipped["exists"])
+        self.assertIn("system design", Path(shipped["builtin"]).read_text(encoding="utf-8").casefold())
+        self.assertIsNone(show("Travel agent")["builtin"])
+        profiles.save("Principal software engineer", "# Principal software engineer\n\nMy own bar.")
+        self.assertIsNone(show("Principal software engineer")["builtin"])
 
 
 class StateTest(PluginTest):
@@ -1079,11 +1200,12 @@ class AttemptLoopTest(PluginTest):
 
 
 class GuardTest(PluginTest):
-    def decide(self, command=None, session="other", evaluator=False, tool="Bash", cwd=None, parent=None, **args):
+    def decide(self, command=None, session="other", evaluator=False, tool="Bash", cwd=None, parent=None,
+               verifier=False, **args):
         if command is not None:
             args["command"] = command
         return guard.decide({"session": session, "parent": parent, "tool": tool, "args": args,
-                             "cwd": str(cwd or self.tmp), "evaluator": evaluator})
+                             "cwd": str(cwd or self.tmp), "evaluator": evaluator, "verifier": verifier})
 
     def test_publishing_is_denied_only_while_a_run_is_active(self):
         run = self.new_run(session="s1")
@@ -1135,6 +1257,16 @@ class GuardTest(PluginTest):
         self.assertIsNotNone(self.decide(f'Set-Location "{verdict.parent}"; Set-Content verdict.json "{{}}"',
                                          cwd=self.repo))
         self.assertIsNone(self.decide(tool="edit", path="notes.md", new_str=f"the evaluator writes {verdict}"))
+
+    def test_only_the_verifier_writes_its_report_and_never_by_shell(self):
+        run = self.new_run()
+        state.update_run(run["id"], lambda r: r.update(pending=1))
+        report = state.run_dir(run["id"]) / "packets" / "attempt-1" / "verification.json"
+        self.assertIsNotNone(self.decide(tool="Write", file_path=str(report)))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="create", path=str(report)))
+        self.assertIsNone(self.decide(verifier=True, tool="create", path=str(report)))
+        self.assertIsNotNone(self.decide(f"echo {{}} > {report}", verifier=True))
+        self.assertIsNotNone(self.decide(verifier=True, tool="create", path=str(report.with_name("verdict.json"))))
 
     def test_patch_tool_allows_only_the_evaluators_own_verdict(self):
         run = self.new_run()
