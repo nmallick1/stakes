@@ -903,6 +903,15 @@ class AttemptLoopTest(PluginTest):
         brief.plan_path(run["id"]).write_text(PLAN.replace("- Not delivered: None\n", ""), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Not delivered"):
             brief.confirm_plan(run["id"], None)
+        embedded = PLAN.replace("- Beyond the request: None\n- Not delivered: None\n",
+                                "We note Beyond the request: None and Not delivered: None in prose.\n")
+        brief.plan_path(run["id"]).write_text(embedded, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Beyond the request.*Not delivered"):
+            brief.confirm_plan(run["id"], None)
+        brief.plan_path(run["id"]).write_text(PLAN.replace("- Not delivered: None", "- Not delivered:"),
+                                              encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Not delivered"):
+            brief.confirm_plan(run["id"], None)
         brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
         brief.confirm_plan(run["id"], None)
         scoring.preflight_checks(run["id"], None)

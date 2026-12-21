@@ -166,8 +166,9 @@ def _plan_data(record: dict) -> tuple[str, str]:
         if not any(line.strip() for line in parts.get(heading, [])):
             raise ValueError(f"plan needs a nonempty ## {heading.title()} section")
     if not record.get("pending") and not record["attempt"]:
-        scope = "\n".join(parts.get("scope changes", [])).casefold()
-        missing = [label for label in SCOPE_LABELS if label.casefold() not in scope]
+        scope = parts.get("scope changes", [])
+        missing = [label for label in SCOPE_LABELS
+                   if not any(re.match(rf"\s*(?:[-*]\s+)?{re.escape(label)}\s*\S", line, re.I) for line in scope)]
         if missing:
             raise ValueError("plan needs a ## Scope Changes section listing "
                              + " and ".join(f"'{label}'" for label in missing) + " (write 'None' when empty)")
