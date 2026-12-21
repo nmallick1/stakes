@@ -64,8 +64,9 @@ The section names and line forms below are checked by `STAKES check-brief`.
    the brief can pass its checks.
 2. A `reviewer` with the role "blind spots" compares `raw.md` with `brief.md`: anything dropped,
    anything weakened, anything a senior engineer would add.
-3. Resolve blocking questions, rerun the check, then run `STAKES present-brief --run <id>`, show the complete brief and
-   proposed `(added)` items before choosing a profile, rubric or plan, and wait for a normal reply.
+3. Resolve blocking questions, rerun the check, then run `STAKES present-brief --run <id>`, show the complete brief,
+   then list the proposed `(added)` items separately under "Beyond what you asked", each with why
+   it is worth doing, before choosing a profile, rubric or plan, and wait for a normal reply.
 4. Interpret their reply in context. Only after clear approval, `STAKES confirm-brief --run <id>`;
    on requested changes, present the revised brief and wait again. Once attempts start the brief is
    fixed; a changed requirement needs a new run, so scores stay comparable.

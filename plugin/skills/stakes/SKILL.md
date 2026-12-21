@@ -52,6 +52,9 @@ not a reason to lower quality. Put in the extra effort:
   in the plan or journal; convenience and speed never justify duplication.
 - Never shrink scope. Everything the user asked for is delivered. Propose what a senior
   practitioner would add for this task and mark it "added" for the user's decision.
+- Make every expansion visible. Anything beyond what the user asked for, whether proposed in the
+  brief, planned, or found necessary during the work, is called out to the user with its reason,
+  as clearly as anything not delivered.
 - Assemble independent specialists to review the plan from different, task-appropriate angles.
   Give each a dedicated focus and fresh context; the professional remains accountable.
 - You never decide "good enough". `STAKES score` decides, from the locked rubric.
@@ -164,7 +167,13 @@ or prior verdict when applicable, and continue at `next`.
    previously approved general rubric can be reused without another general-rubric approval;
    task criteria follow the confirmed brief. A material change requires approval again.
 6. **Plan and review.** Use the host's plan mode if available. Write the human-reviewable
-   `private/plan.md` with `## Summary`, `## Detailed Plan`, and `## Independent Review`.
+   `private/plan.md` with `## Summary`, `## Scope Changes`, `## Detailed Plan`, and
+   `## Independent Review`. Under Scope Changes, list on a `Beyond the request:` line every item
+   the plan delivers beyond the user's own requirements (the brief's `(added)` criteria and any
+   further expansion the plan needs, such as changing shared code, migrating callers, or fixing an
+   adjacent defect), each with its reason. On a `Not delivered:` line list anything requested that
+   will not be delivered. Write `None` when a list is empty. Present Scope Changes right after
+   the summary.
    Include the full scope, deliverables, approach, alternatives, trade-offs, reuse, edge cases,
    risks, checks and AC mapping. For every task, consider whether one manageable unit or multiple
    logically grouped units would improve delivery and review. Choose units appropriate to the

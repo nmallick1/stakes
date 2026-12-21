@@ -23,6 +23,7 @@ VAGUE = ("fast", "quick", "robust", "scalable", "user-friendly", "intuitive", "s
          "appropriate", "reasonable", "properly", "as needed", "etc")
 REQ = re.compile(r"^\s*[-*]\s*R-(\d+)\s*:\s*(.+?)\s*->\s*(.*)$")
 AC = re.compile(r"^\s*[-*]\s*AC-(\d+)(\s*\(added\))?\s*:\s*(.+)$", re.I)
+SCOPE_LABELS = ("Beyond the request:", "Not delivered:")
 
 
 def sections(text: str) -> dict[str, list[str]]:
@@ -164,6 +165,12 @@ def _plan_data(record: dict) -> tuple[str, str]:
     for heading in ("summary", "detailed plan", "independent review"):
         if not any(line.strip() for line in parts.get(heading, [])):
             raise ValueError(f"plan needs a nonempty ## {heading.title()} section")
+    if not record.get("pending") and not record["attempt"]:
+        scope = "\n".join(parts.get("scope changes", [])).casefold()
+        missing = [label for label in SCOPE_LABELS if label.casefold() not in scope]
+        if missing:
+            raise ValueError("plan needs a ## Scope Changes section listing "
+                             + " and ".join(f"'{label}'" for label in missing) + " (write 'None' when empty)")
     rubric = rubrics.load(run_id)
     errors = rubrics.validate(rubric, record["work_type"], acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")),
                               human_assessment=True)

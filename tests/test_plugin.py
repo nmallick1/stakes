@@ -62,6 +62,9 @@ BRIEF = """# Brief: hello
 PLAN = """# Plan
 ## Summary
 Implement the agreed greeting.
+## Scope Changes
+- Beyond the request: None
+- Not delivered: None
 ## Detailed Plan
 Implement AC-1 and AC-2 and run their checks.
 ## Independent Review
@@ -893,6 +896,12 @@ class AttemptLoopTest(PluginTest):
         (Path(run["worktree"]) / "work.txt").unlink()
         brief.plan_path(run["id"]).write_text(PLAN.replace("## Independent Review", "## Notes"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Independent Review"):
+            brief.confirm_plan(run["id"], None)
+        brief.plan_path(run["id"]).write_text(PLAN.replace("- Beyond the request: None\n", ""), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Beyond the request"):
+            brief.confirm_plan(run["id"], None)
+        brief.plan_path(run["id"]).write_text(PLAN.replace("- Not delivered: None\n", ""), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Not delivered"):
             brief.confirm_plan(run["id"], None)
         brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
         brief.confirm_plan(run["id"], None)

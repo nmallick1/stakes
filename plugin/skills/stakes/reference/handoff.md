@@ -5,7 +5,11 @@ those during an active run, and you must not try to get around it.
 
 Write these files in `paths.handoff`:
 
-- `summary.md`: outcome (`retained` or `fired`), the attempt handed off, automated check results,
+- `summary.md`: outcome (`retained` or `fired`), then a **Scope** section: what was delivered
+  beyond the user's request (the brief's `(added)` criteria, the plan's expansions, changes made
+  during the work, and expansions the evaluator reported), each with its reason, and anything
+  requested that was not delivered. Write `None` for an empty list. Then the attempt handed off,
+  automated check results,
   advisory ratings with reasons, reviewer findings and evidence, including disputed or subjective
   matters, and any remaining
   failures or unassessed criteria. For coding work include the specialist-review reports or their
@@ -42,8 +46,8 @@ the intended follow-up. Account for the project's merge method when describing l
 
 Then tell the user, briefly:
 
-1. the outcome, automated results, reviewer findings (including disputed and subjective ones)
-   and any unmeasured quality;
+1. the outcome, what was delivered beyond the request and anything not delivered, automated
+   results, reviewer findings (including disputed and subjective ones) and any unmeasured quality;
 2. the branch (`stakes/<id>`) and worktree path, and the handoff folder;
 3. how to look at it: `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> diff <base>`;
 4. that delivery is theirs: review and publish the planned units when they are happy;

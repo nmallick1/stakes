@@ -11,6 +11,9 @@ start a new run for an approved changed plan rather than silently changing the c
    commit ranges and any correction commits needed for each unit. The units may share the run's
    branch. Complete the whole scope before the run is scored. Verify the work and snapshot it with
    `STAKES attempt-done --run <id>`.
+   If the work turns out to need a change outside the approved plan, ask the user first when it is
+   material. Otherwise make it only when it is necessary for the agreed scope, and record it with its
+   reason for the handoff. Never expand scope silently.
 2. With the user's approval to run project code on the host, run `STAKES run-checks --run <id>`.
    Checks operate on the snapshot and reset the worktree after each check.
 3. For coding work, launch independent fresh-context `reviewer` subagents to evaluate quality,

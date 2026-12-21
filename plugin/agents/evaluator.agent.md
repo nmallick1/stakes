@@ -40,6 +40,10 @@ minor issues, unrelated problems, or a proposed broader scope; mark such issues 
 finding must have a concrete, meaningful impact on the agreed goal. Do not treat an omitted requirement, clear regression,
 or evidenced material security issue as a nit. Report uncertainty honestly.
 
+Also report each change in the diff that goes beyond the brief's acceptance criteria as a
+`subjective` finding naming the change, so the user sees every expansion. Such a finding does not
+block unless it causes a material problem that meets the rule above.
+
 Write `verdict.json`:
 
 ```json
