@@ -11,6 +11,8 @@ import state
 
 MAX_ATTEMPTS = 2
 WORK_TYPES = ("code", "document")
+APPROVE_COMMAND = {"rubric": "approve-rubric", "plan": "confirm-plan", "question": "resolve-question",
+                   "waiver": "waive-verification"}
 
 
 class StakesError(Exception):
@@ -59,27 +61,14 @@ def _new_id(existing: dict) -> str:
             return run_id
 
 
-def new_run(task: str, description: str, work_type: str, cwd: str | Path, session: str | None,
-            profile: str, *, base_override: str | None = None, restarted_from: str | None = None) -> dict:
+def start(task: str, description: str, work_type: str, cwd: str | Path, session: str | None,
+          profile: str, *, base_override: str | None = None, restarted_from: str | None = None) -> dict:
+    """Create a run for one accountable professional; the worktree waits for plan approval."""
     if work_type not in WORK_TYPES:
         raise StakesError(f"work type must be one of {', '.join(WORK_TYPES)}")
     profile = " ".join(profile.split())
     if not profile:
         raise StakesError("select one accountable professional profile")
-    return _create_run(task, description, work_type, cwd, session, profile,
-                       base_override=base_override, restarted_from=restarted_from)
-
-
-def start(task: str, description: str, cwd: str | Path, session: str | None, *,
-          base_override: str | None = None, restarted_from: str | None = None) -> dict:
-    """Create an intake without choosing a profile or creating a worktree."""
-    return _create_run(task, description, None, cwd, session, None, base_override=base_override,
-                       restarted_from=restarted_from, intake=True)
-
-
-def _create_run(task: str, description: str, work_type: str | None, cwd: str | Path, session: str | None,
-                profile: str | None, *, base_override: str | None = None,
-                restarted_from: str | None = None, intake: bool = False) -> dict:
     if not task.strip():
         raise StakesError("the task is empty")
     root = repo_root(cwd)
@@ -88,47 +77,23 @@ def _create_run(task: str, description: str, work_type: str | None, cwd: str | P
     worktree = state.home() / "worktrees" / f"{root.name}-{run_id}"
     branch = f"stakes/{run_id}"
     folder = state.run_dir(run_id)
-    for sub in ("private", "packets", "verdicts", "handoff"):
+    for sub in ("private", "packets", "verdicts", "handoff", "checks"):
         (folder / sub).mkdir(parents=True, exist_ok=True)
     state.atomic_write(folder / "raw.md", task.strip() + "\n")
     state.atomic_write(folder / "private" / "journal.md", f"# Decision journal for run {run_id}\n\n")
 
     record = {
         "id": run_id, "description": description.strip()[:120], "work_type": work_type,
-        "workflow_version": 3, "profile": profile, "restarted_from": restarted_from,
-        "intake": intake, "pending_approval": None, "brief_presented_hash": None,
+        "profile": profile, "restarted_from": restarted_from, "pending_approval": None,
         "repo": repo_key(root), "repo_path": str(root), "worktree": str(worktree), "branch": branch,
         "base": base, "status": "in_progress", "reason": "", "attempt": 0, "max_attempts": MAX_ATTEMPTS,
         "pending": None, "best_attempt": None, "best_rank": None, "last_decision": None,
         "brief_hash": None, "plan_hash": None, "approved_rubric_hash": None, "rubric_approval_hash": None,
-        "rubric_hash": None, "gaps_accepted": [],
+        "rubric_hash": None, "commands_approved": False,
         "sessions": [session] if session else [], "created": state.now(), "updated": state.now(),
     }
     state.add_run(record)
     return record
-
-
-def activate(run_id: str, profile: str, work_type: str, session: str | None) -> dict:
-    """Select the professional only after the presented brief has been confirmed."""
-    import brief
-    profile = " ".join(profile.split())
-    if not profile:
-        raise StakesError("select one accountable professional profile")
-    if work_type not in WORK_TYPES:
-        raise StakesError(f"work type must be one of {', '.join(WORK_TYPES)}")
-    with state.run_operation(run_id):
-        record = state.get_run(run_id)
-        if not record.get("intake") or record["status"] != "in_progress":
-            raise StakesError("this run is not an active intake")
-        text = brief.brief_path(run_id).read_text(encoding="utf-8")
-        if not record.get("brief_hash") or brief.digest(text) != record["brief_hash"]:
-            raise StakesError("confirm the current brief before choosing a professional")
-        if record.get("profile") or record.get("work_type"):
-            raise StakesError("this intake already has a professional and work type")
-        def change(r: dict) -> None:
-            r["profile"], r["work_type"] = profile, work_type
-            state.remember_session(r, session)
-        return state.update_run(run_id, change)
 
 
 def ensure_worktree(record: dict) -> None:
@@ -150,15 +115,8 @@ def restart(run_id: str, session: str | None) -> dict:
         if previous["status"] not in ("retained", "fired"):
             raise StakesError("only a finished run can be restarted; resume a paused run instead")
         task = (state.run_dir(run_id) / "raw.md").read_text(encoding="utf-8")
-        profile = previous.get("profile")
-        if not profile:
-            raise StakesError("legacy run has no professional profile; start a new run with one")
-        record = start(task, previous["description"], previous["repo_path"], session,
-                       base_override=previous["base"], restarted_from=run_id)
-        def remember_suggestion(r: dict) -> None:
-            r["suggested_profile"] = profile
-            r["suggested_work_type"] = previous["work_type"]
-        return state.update_run(record["id"], remember_suggestion)
+        return start(task, previous["description"], previous["work_type"], previous["repo_path"], session,
+                     previous["profile"], base_override=previous["base"], restarted_from=run_id)
 
 
 def delete_run(run_id: str) -> dict:
@@ -292,7 +250,7 @@ def resolve_question(run_id: str, session: str | None) -> dict:
             raise ValueError("no question is awaiting a response")
         value = brief.digest(question_path(run_id).read_text(encoding="utf-8"))
         def change(r: dict) -> None:
-            state.finish_approval(r, "question", value, required=True)
+            state.finish_approval(r, "question", value)
             state.remember_session(r, session)
         return state.update_run(run_id, change)
 
@@ -327,89 +285,77 @@ def resume(run_id: str, session: str | None) -> dict:
         return state.update_run(run_id, change)
 
 
-def accept_gaps(run_id: str, gaps: list[str], session: str | None) -> dict:
-    def change(r: dict) -> None:
-        r["gaps_accepted"] = sorted(set(r.get("gaps_accepted", [])) | {g.strip() for g in gaps if g.strip()})
-        state.remember_session(r, session)
-    return state.update_run(run_id, change)
-
-
 def next_step(record: dict) -> str:
-    """What the skill should do next, derived only from on-disk state."""
-    folder = state.run_dir(record["id"])
+    """What the router should do next, derived only from on-disk state."""
+    import brief
+    import rubric
+    import scoring
     if record["status"] not in state.ACTIVE:
         return f"run is {record['status']}; nothing to do"
     pending = state.pending_approval(record)
     if record["status"] == "paused" and (not pending or record.get("reason") != state.WAITING_APPROVAL[pending]):
         return f"paused: {record['reason']}. Resolve it, then `resume`."
     if pending:
-        import brief
         try:
-            if pending == "brief":
-                current = brief.digest(brief.brief_path(record["id"]).read_text(encoding="utf-8"))
-            elif pending == "question":
+            if pending == "question":
                 current = brief.digest(question_path(record["id"]).read_text(encoding="utf-8"))
             elif pending == "waiver":
-                import scoring
                 current = brief.digest(scoring.waiver_path(record["id"]).read_text(encoding="utf-8"))
             elif pending == "rubric":
-                import rubric
-                current = rubric.fingerprint(rubric.load(record["id"]), record["brief_hash"])
-                if brief.digest(brief.brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:
-                    current = None
+                text = brief.brief_path(record["id"]).read_text(encoding="utf-8")
+                current = rubric.approval_fingerprint(rubric.load(record["id"]), brief.digest(text))
             else:
                 current = brief.plan_presentation_fingerprint(record)
                 if brief.digest(brief.brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:
                     current = None
             if current == record.get(f"{pending}_presented_hash"):
-                return f"waiting for the user's response to the {pending}; a normal reply continues this run"
+                return (f"waiting for the user's reply to the {pending}; relay requested changes to the agent "
+                        f"that wrote it, or record an approval with {APPROVE_COMMAND[pending]}")
         except (ValueError, FileNotFoundError, TypeError):
             pass
-        return f"the presented {pending} or its inputs changed; review and present the updated {pending} before confirmation"
-    if not record.get("brief_hash"):
-        return "step 1: write brief.md, run check-brief, get the human's confirmation, then confirm-brief"
-    if record.get("intake") and (not record.get("profile") or not record.get("work_type")):
-        return "step 1: choose the professional and work type, then activate this confirmed intake"
-    if record.get("workflow_version") == 3:
-        import rubric
-        try:
-            current = rubric.fingerprint(rubric.load(record["id"]), record["brief_hash"])
-        except (ValueError, FileNotFoundError):
-            current = None
-        if not current or record.get("rubric_approval_hash") != current:
-            return "step 2: draft and independently review the rubric, get user approval, then approve-rubric"
-    if not (folder / "private" / "plan.md").exists():
-        return "step 2: write private/plan.md and get the whole-plan review"
-    if record.get("workflow_version") in (2, 3):
-        import brief
-        try:
-            brief.verify_plan(record)
-        except (ValueError, FileNotFoundError):
-            if record.get("pending") or record["attempt"]:
-                return "approved plan changed after work started; restore it or start a new run"
-            return "step 2: review the plan independently, present it to the user, then confirm-plan"
+        return f"the presented {pending} or its inputs changed; present the updated {pending} again"
+    try:
+        current = rubric.approval_fingerprint(rubric.load(record["id"]), record["brief_hash"] or "")
+    except (ValueError, FileNotFoundError):
+        current = None
+    if not record.get("brief_hash") or not current or record.get("rubric_approval_hash") != current:
+        return ("step 1: have the rubric author write brief.md and rubric.json, check-brief, then present-rubric "
+                "(it records the approval itself when the general criteria were approved before)")
+    plan = brief.plan_path(record["id"])
+    if not plan.exists() or (not record.get("pending") and not record["attempt"]
+                             and brief.plan_errors(plan.read_text(encoding="utf-8"))):
+        return "step 2: have the doer finish private/plan.md and its independent plan review before presenting it"
+    try:
+        brief.verify_plan(record)
+    except (ValueError, FileNotFoundError):
+        if record.get("pending") or record["attempt"]:
+            return "the approved plan changed after work started; restore it or start a new run"
+        return "step 2: present-plan, relay the user's reply, then confirm-plan"
     if not record.get("rubric_hash"):
-        if record.get("workflow_version") in (2, 3):
-            return "step 3: run preflight-checks, review its results, then lock-rubric"
-        return "step 3: write rubric.json, then lock-rubric"
+        return "step 3: run preflight-checks, fix any broken check command, then lock-rubric"
     if record.get("pending"):
         n = record["pending"]
-        if not (folder / "packets" / f"attempt-{n}" / "checks.json").exists():
-            return f"step 4: attempt {n} is snapshotted; run-checks (needs the human's OK to run project code)"
-        if record.get("workflow_version") == 3:
-            if record["work_type"] == "code" and not (folder / "packets" / f"attempt-{n}" / "peer-reviews.json").exists():
-                return f"step 5: obtain independent specialist reports for attempt {n}, then attach-reviews"
-            if not (folder / "packets" / f"attempt-{n}" / "verdict.json").exists():
-                if state.verification_required(record):
-                    return (f"step 5: ask the independent evaluator to review packets/attempt-{n} and use the result "
-                            "end to end through its own subagents, then score; if it is blocked, pause and resolve "
-                            "what it needs with the user")
-                return f"step 5: ask the independent evaluator to review packets/attempt-{n}, then score"
-            return f"step 5: score the independent evaluator's findings for attempt {n}"
-        if record.get("workflow_version") == 2:
-            return f"step 5: record any required human assessments for attempt {n}, then score"
-        return f"step 5: give packets/attempt-{n} to the evaluator, then score its verdict"
+        packet = scoring.packet_dir(record["id"], n)
+        if not (packet / "checks.json").exists():
+            return f"step 4: attempt {n} is snapshotted; run-checks"
+        if record["work_type"] == "code" and not (packet / "peer-reviews.json").exists():
+            return f"step 5: obtain independent specialist reports for attempt {n}, then attach-reviews"
+        if not (packet / scoring.VERDICT).exists():
+            if state.verification_required(record):
+                return (f"step 5: ask the independent evaluator to review packets/attempt-{n} and use the result "
+                        "end to end through its own subagents, then score; retry fixable blockers within "
+                        "the approved plan")
+            return f"step 5: ask the independent evaluator to review packets/attempt-{n}, then score"
+        if state.verification_required(record):
+            try:
+                outcome = scoring.reported_verification_outcome(record)
+            except ValueError:
+                return f"step 5: have the independent evaluator repair the invalid verdict for attempt {n}"
+            if outcome == "blocked":
+                return (f"step 5: independent verification is blocked for attempt {n}; retry within the approved "
+                        "plan, or pause if new access or a decision outside that plan is needed")
+        return f"step 5: score the independent evaluator's findings for attempt {n}"
     if state.verification_required(record):
-        return (f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}: implement, use the result end to "
-                "end, then attempt-done --verification <file>")
-    return f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}"
+        return (f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}: the doer implements, uses the "
+                "result end to end, then attempt-done --verification <file>")
+    return f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}: the doer implements, then attempt-done"

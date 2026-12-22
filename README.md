@@ -1,7 +1,7 @@
 # stakes — work that stands up to review
 
-Give Stakes a task—from code changes to feature proposals. It prepares a plan for review, then
-checks the result against a rubric you approve.
+Give Stakes a task—from code changes to feature proposals. A fresh professional on a performance
+improvement plan does the work, and independent agents check it against a rubric you approve.
 
 ![How Stakes works](docs/architecture.svg)
 
@@ -30,11 +30,22 @@ From the repository you want Stakes to work in:
 /stakes list
 /stakes resume <id>
 /stakes feedback <id> <lesson>
+/stakes help
 ```
 
-Review the brief, rubric and plan before work starts. Stakes works in a separate Git worktree, runs
-the checks you approved and gets independent reviews. It can make one correction attempt. You decide
-what to do with the result; Stakes won't push, open a PR or merge.
+You approve twice, by replying in the chat:
+
+1. **The rubric**, which shows how the work will be measured. If you've approved the same general
+   standards before, Stakes shows the rubric with the plan instead of asking for a separate approval.
+2. **The plan**. It lists the risks ahead, the decisions it made for you and the commands it will
+   run, so you can approve in one read. Approving it also lets the work run further commands within
+   its scope.
+
+Your session only routes the work. A rubric author, the doer, its reviewers and the evaluator each
+start fresh as subagents, so your earlier conversation doesn't steer them, and the independent
+roles use a different model family from the doer's when your CLI offers one. Stakes works in a
+separate Git worktree and can make one correction attempt. You decide what to do with the result;
+Stakes won't push, open a PR or merge.
 
 Quality is measured, not just asserted. Pass/fail checks show the work is complete. Metric checks
 score how good it is with math anyone can rerun: for code, how much of the change the tests run
@@ -42,7 +53,12 @@ and the complexity, duplication and warnings it adds; for blog posts, what perce
 writing style is human-typical versus AI-typical. A blog post must score above 50 on Flesch reading
 ease to pass, with 60-70 as the target for plain English. An attempt needs a quality score of at
 least 5 out of 7 to be kept. Stakes aims for 70% of the quality bar to come from these numbers and
-tells you when a rubric falls short. The evaluator watches for gamed numbers, such as deleted tests.
+tells you when a rubric falls short.
+
+Stakes guards against gaming. The doer can't read how scores are computed or what the evaluator is
+told. Stakes lists every deleted or skipped test, removed assertion, suppressed warning and changed
+test or lint setting, and the evaluator rules on each one. It also looks for metric gains that
+don't improve the work and text aimed at the grader. Confirmed gaming fails the attempt.
 
 For code, Stakes works as a **Principal software engineer** by default: system design, performance
 at scale and production-ready code. Ready-to-use rubrics cover that profile and **Security engineer**.
@@ -58,16 +74,17 @@ Other integrations are in future scope.
 
 ## Safety and limits
 
-- Checks run on your machine after you approve them; Stakes isn't a sandbox.
+- Checks and the commands in the plan run on your machine after you approve the plan; Stakes isn't
+  a sandbox.
 - Deployments for testing go only to an isolated environment you approve, never production, with no
   anonymous or public access.
-- A guard hook helps stop publishing commands during a run. It's a guardrail, not a security
-  boundary.
+- A guard hook helps stop publishing during a run and keeps the doer away from scoring code. It's a
+  guardrail, not a security boundary.
 - Run state and memory stay on your machine, under `~/.stakes`.
 - Checks only prove what they test, and metrics only measure what they count. Reviewer ratings are
   advisory. The complexity metric needs `pip install lizard`.
-- The evaluator starts its own subagents, so your CLI has to allow nested subagents (in Copilot CLI,
-  see `subagents.maxDepth`). If it can't, the run pauses and asks you.
+- The doer, rubric author and evaluator start their own subagents, so your CLI has to allow nested
+  subagents (in Copilot CLI, see `subagents.maxDepth`). If it can't, the run pauses and asks you.
 
 The `stakes/` Python package is the original prototype; you don't need it to use the plugin. See
 [docs/prototype.md](docs/prototype.md).

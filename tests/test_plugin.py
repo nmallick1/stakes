@@ -25,6 +25,7 @@ import runs  # noqa: E402
 import scoring  # noqa: E402
 import state  # noqa: E402
 import stakes_run  # noqa: E402
+import tampering  # noqa: E402
 
 def python_command(code):
     prefix = "& " if os.name == "nt" else ""
@@ -62,6 +63,10 @@ BRIEF = """# Brief: hello
 PLAN = """# Plan
 ## Summary
 Implement the agreed greeting.
+## Risks and Changes Ahead
+- A new hello.py file; nothing existing changes.
+## Decisions Made for You
+- The greeting is printed to standard output.
 ## Scope Changes
 - Beyond the request: None
 - Not delivered: None
@@ -70,10 +75,14 @@ Implement the agreed greeting.
 - End-to-end verification: run hello.py locally and read its output.
 ## Detailed Plan
 Implement AC-1 and AC-2 and run their checks.
+## Commands
+- python hello.py
 ## Independent Review
 The reviewer checked the whole plan; no unresolved findings.
 """
 DOER_RECORD = "Ran hello.py locally; it printed hello."
+BLOCKING = {"kind": "concrete", "severity": 3, "goal": "AC-1", "text": "Missing output",
+            "proof": "work.txt:1 omits output", "impact": "Users cannot see the greeting"}
 
 
 def verification(passed=True, outcome=None):
@@ -129,70 +138,77 @@ class PluginTest(unittest.TestCase):
             code = stakes_run.main(list(args))
         return code, out.getvalue(), err.getvalue()
 
-    def new_run(self, session="s1", work_type="code", legacy=True, profile="Principal software engineer",
-                version=None):
+    def prompt_hook(self, payload):
+        return subprocess.run([sys.executable, str(PLUGIN / "hooks" / "pending_approval.py")],
+                              input=json.dumps(payload), capture_output=True, text=True, check=True).stdout
+
+    def new_run(self, session="s1", work_type="code", profile="Principal software engineer"):
         task = self.tmp / "task.md"
         task.write_text("print hello, and handle a missing name")
-        code, out, err = self.cli("--session", session, "new", "--task-file", str(task), "--description",
+        code, out, err = self.cli("--session", session, "start", "--task-file", str(task), "--description",
                                   "hello script", "--work-type", work_type, "--profile", profile,
                                   "--cwd", str(self.repo))
         self.assertEqual(code, 0, err)
-        run = json.loads(out)["run"]
-        version = version if version is not None else (1 if legacy else 2)
-        if version != 3:
-            runs.ensure_worktree(run)
-            run = state.update_run(run["id"], lambda r: r.update(
-                workflow_version=version, max_attempts=3 if version == 1 else 2))
-        return run
+        return json.loads(out)["run"]
 
-    def ready_run(self, criteria, legacy=True, profile="Principal software engineer", work_type="code",
-                  version=None):
-        run = self.new_run(legacy=legacy, profile=profile, work_type=work_type, version=version)
-        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
-        brief.confirm(run["id"], None)
-        state.write_json(rubric.rubric_path(run["id"]), {"work_type": work_type, "criteria": criteria})
-        if run["workflow_version"] in (2, 3):
-            if run["workflow_version"] == 3:
-                rubric.approve(run["id"], None)
-            brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
-            brief.confirm_plan(run["id"], None)
-            path = rubric.rubric_path(run["id"])
-            original = path.read_text(encoding="utf-8")
-            modified = json.loads(original)
-            modified["criteria"][0]["weight"] = 2
-            state.write_json(path, modified)
-            with self.assertRaisesRegex(ValueError, "rubric changed after approval"):
-                scoring.preflight_checks(run["id"], None)
-            path.write_text(original, encoding="utf-8")
+    def write_contract(self, run_id, criteria, work_type="code"):
+        brief.brief_path(run_id).write_text(BRIEF, encoding="utf-8")
+        state.write_json(rubric.rubric_path(run_id), {"work_type": work_type, "criteria": criteria})
+
+    def approve_rubric(self, run_id):
+        if rubric.present(run_id, None)["approval_needed"]:
+            rubric.approve(run_id, None)
+
+    def approve_plan(self, run_id, plan=PLAN):
+        brief.plan_path(run_id).write_text(plan, encoding="utf-8")
+        brief.present_plan(run_id, None)
+        return brief.confirm_plan(run_id, None)
+
+    def ready_run(self, criteria, profile="Principal software engineer", work_type="code"):
+        run = self.new_run(profile=profile, work_type=work_type)
+        self.write_contract(run["id"], criteria, work_type)
+        self.approve_rubric(run["id"])
+        self.approve_plan(run["id"])
         scoring.preflight_checks(run["id"], None)
-        rubric.lock(run["id"], None)
-        return run
+        return rubric.lock(run["id"], None)
 
-    def attempt(self, run_id, verdict, change="x", verified=True):
+    def snapshot(self, run_id, change="x", name="work.txt"):
         record = state.get_run(run_id)
-        (Path(record["worktree"]) / "work.txt").write_text(change)
+        (Path(record["worktree"]) / name).write_text(change)
         n = scoring.attempt_done(run_id, None, DOER_RECORD)["attempt"]
         scoring.run_checks(run_id, None)
-        if record.get("workflow_version") != 2:
-            if record.get("workflow_version") == 3:
-                if record["work_type"] == "code":
-                    scoring.attach_reviews(run_id, PEER_REPORTS, None)
-                if state.verification_required(state.get_run(run_id)):
-                    verdict = {"verification": verification(verified), **verdict}
-                verdict = {"summary": "Independent review complete.",
-                           "reviewed_criteria": [c["id"] for c in rubric.load(run_id)["criteria"]],
-                           "advisory_scores": {c["id"]: {"score": 6, "reason": "Independent review"}
-                                               for c in rubric.load(run_id)["criteria"] if c["level"] == "H"},
-                           **verdict}
-            state.write_json(scoring.packet_dir(run_id, n) / scoring.VERDICT, {"attempt": n, **verdict})
+        if record["work_type"] == "code":
+            scoring.attach_reviews(run_id, PEER_REPORTS, None)
+        return n
+
+    def judge(self, run_id, n, verdict, verified=True):
+        """Write the evaluator's verdict (complete unless the test overrides a part) and score it."""
+        criteria = rubric.load(run_id)["criteria"]
+        items = state.read_json(scoring.packet_dir(run_id, n) / scoring.TAMPERING, [])
+        full = {"attempt": n, "summary": "Independent review complete.",
+                "reviewed_criteria": [c["id"] for c in criteria],
+                "advisory_scores": {c["id"]: {"score": 6, "reason": "Independent review"}
+                                    for c in criteria if c["level"] == "H"},
+                "findings": [],
+                "tampering": [{"id": i["id"], "ruling": "justified", "reason": "Needed by the task."}
+                              for i in items],
+                "gaming": []}
+        if state.verification_required(state.get_run(run_id)):
+            full["verification"] = verification(verified)
+        state.write_json(scoring.packet_dir(run_id, n) / scoring.VERDICT, {**full, **verdict})
         return scoring.score(run_id, None)
+
+    def attempt(self, run_id, verdict, change="x", verified=True, name="work.txt"):
+        return self.judge(run_id, self.snapshot(run_id, change, name), verdict, verified)
 
 
 class RunLifecycleTest(PluginTest):
-    def test_new_run_uses_a_worktree_and_leaves_the_checkout_alone(self):
+    def test_new_run_waits_for_approvals_before_its_worktree_and_leaves_the_checkout_alone(self):
         run = self.new_run()
         self.assertEqual(run["repo"], "github.com/owner/repo")
-        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=run["worktree"]), f"stakes/{run['id']}")
+        self.assertEqual((run["work_type"], run["profile"]), ("code", "Principal software engineer"))
+        self.assertFalse(Path(run["worktree"]).exists())
+        self.assertTrue((state.run_dir(run["id"]) / "checks").is_dir())
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(run["sessions"], ["s1"])
 
@@ -218,7 +234,7 @@ class RunLifecycleTest(PluginTest):
             runs.resume(run["id"], None)
 
     def test_delete_removes_finished_run_and_clean_worktree_but_preserves_git_and_memory(self):
-        run = self.new_run(version=3)
+        run = self.new_run()
         runs.ensure_worktree(run)
         state.update_run(run["id"], lambda r: r.update(status="retained"))
         tag = f"stakes/{run['id']}/attempt-1"
@@ -243,7 +259,7 @@ class RunLifecycleTest(PluginTest):
         self.assertIn("Keep this reusable lesson.", lesson_path.read_text(encoding="utf-8"))
 
     def test_delete_refuses_in_progress_runs(self):
-        run = self.new_run(version=3)
+        run = self.new_run()
 
         with self.assertRaisesRegex(runs.StakesError, "in-progress run cannot be deleted"):
             runs.delete_run(run["id"])
@@ -251,8 +267,8 @@ class RunLifecycleTest(PluginTest):
         self.assertIn(run["id"], state.load_registry())
         self.assertTrue(state.run_dir(run["id"]).exists())
 
-    def test_delete_paused_intake_without_worktree(self):
-        run = runs.start("a request", "paused intake", self.repo, "s1")
+    def test_delete_paused_run_without_worktree(self):
+        run = self.new_run()
         runs.pause(run["id"], "waiting for user input", "s1")
 
         result = runs.delete_run(run["id"])
@@ -262,7 +278,7 @@ class RunLifecycleTest(PluginTest):
         self.assertFalse(state.run_dir(run["id"]).exists())
 
     def test_delete_refuses_dirty_paused_worktree_without_losing_run(self):
-        run = self.new_run(version=3)
+        run = self.new_run()
         runs.ensure_worktree(run)
         state.update_run(run["id"], lambda r: r.update(status="paused", reason="waiting"))
         dirty_file = Path(run["worktree"]) / "unsaved.txt"
@@ -282,7 +298,7 @@ class RunLifecycleTest(PluginTest):
             runs.delete_run("ffffff")
 
     def test_delete_refuses_runs_needed_by_restart_memory_chain(self):
-        original = self.new_run(version=3)
+        original = self.new_run()
         state.update_run(original["id"], lambda r: r.update(status="retained"))
         restarted = runs.restart(original["id"], "s1")
         state.update_run(restarted["id"], lambda r: r.update(status="paused", reason="waiting"))
@@ -294,84 +310,74 @@ class RunLifecycleTest(PluginTest):
         self.assertIn(restarted["id"], state.load_registry())
 
 
-class IntakeHelpers:
-    def start_intake(self):
-        task = self.tmp / "request.md"
-        task.write_text("print hello, and handle a missing name", encoding="utf-8")
-        code, out, err = self.cli("--session", "s1", "start", "--task-file", str(task),
-                                  "--description", "hello script", "--cwd", str(self.repo))
-        self.assertEqual(code, 0, err)
-        run = json.loads(out)["run"]
-        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
+class UserResponseTest(PluginTest):
+    def prepared_run(self, session="s1"):
+        """A run whose rubric has a general criterion never approved before, so it needs the user."""
+        run = self.new_run(session=session, profile="Software engineer")
+        self.write_contract(run["id"], [criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")])
         return run
 
-    def prompt_hook(self, payload):
-        return subprocess.run([sys.executable, str(PLUGIN / "hooks" / "pending_approval.py")],
-                              input=json.dumps(payload), capture_output=True, text=True, check=True).stdout
-
-
-class BriefIntakeTest(IntakeHelpers, PluginTest):
-    def test_presented_brief_waits_then_confirmation_continues_same_run(self):
-        run = self.start_intake()
-        self.assertIsNone(run["profile"])
-        self.assertIsNone(run["work_type"])
-        self.assertFalse(Path(run["worktree"]).exists())
-        with self.assertRaisesRegex(runs.StakesError, "confirm the current brief"):
-            runs.activate(run["id"], "Software engineer", "code", None)
-        code, out, err = self.cli("--session", "s1", "present-brief", "--run", run["id"])
+    def test_rubric_presentation_is_bound_to_content_and_revisable(self):
+        run = self.prepared_run()
+        run_id = run["id"]
+        with self.assertRaisesRegex(ValueError, "present the rubric and wait"):
+            rubric.approve(run_id, "s1")
+        code, out, err = self.cli("--session", "s1", "present-rubric", "--run", run_id)
         self.assertEqual(code, 0, err)
         shown = json.loads(out)
-        self.assertEqual(shown["run"]["status"], "paused")
-        self.assertEqual(shown["run"]["reason"], state.WAITING_BRIEF)
-        self.assertIn("normal reply", shown["next"])
-        later = subprocess.run(
-            [sys.executable, str(PLUGIN / "skills" / "stakes" / "scripts" / "stakes_run.py"),
-             "--session", "s2", "show", "--run", run["id"]],
-            cwd=self.repo, capture_output=True, text=True, check=True)
-        self.assertIn("normal reply", json.loads(later.stdout)["next"])
-        code, out, err = self.cli("--session", "s1", "confirm-brief", "--run", run["id"])
-        self.assertEqual(code, 0, err)
-        confirmed = json.loads(out)
-        self.assertEqual(confirmed["run"]["id"], run["id"])
-        self.assertEqual(confirmed["run"]["status"], "in_progress")
-        self.assertIn("choose the professional", confirmed["next"])
-        code, out, err = self.cli("--session", "s1", "activate", "--run", run["id"],
-                                  "--profile", "Software engineer", "--work-type", "code")
-        self.assertEqual(code, 0, err)
-        self.assertEqual(json.loads(out)["run"]["profile"], "Software engineer")
-        self.assertFalse(Path(run["worktree"]).exists())
+        self.assertTrue(shown["approval_needed"])
+        self.assertEqual(shown["paths"]["rubric"], str(rubric.rubric_path(run_id)))
+        self.assertEqual(shown["run"]["reason"], state.WAITING_RUBRIC)
+        self.assertIn("waiting for the user's reply", shown["next"])
+        message = json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"]
+        self.assertIn(f"{run_id} has a rubric", message)
+        self.assertEqual(self.prompt_hook({"session_id": "other"}), "")
+        data = rubric.load(run_id)
+        data["criteria"][1]["weight"] = 2
+        state.write_json(rubric.rubric_path(run_id), data)
+        self.assertIn("changed", runs.next_step(state.get_run(run_id)))
+        with self.assertRaisesRegex(ValueError, "rubric changed after it was presented"):
+            rubric.approve(run_id, "s1")
+        rubric.present(run_id, "s1")
+        approved = rubric.approve(run_id, "s1")
+        self.assertEqual(approved["status"], "in_progress")
+        self.assertEqual(approved["rubric_approval_hash"],
+                         rubric.approval_fingerprint(data, approved["brief_hash"]))
+        self.assertEqual(self.prompt_hook({"session_id": "s1"}), "")
 
-    def test_changed_brief_requires_fresh_presentation_and_confirmation(self):
-        run = self.start_intake()
-        brief.present(run["id"], "s1")
-        path = brief.brief_path(run["id"])
-        path.write_text(BRIEF.replace("Under 30 lines", "Under 25 lines"), encoding="utf-8")
-        self.assertIn("changed", runs.next_step(state.get_run(run["id"])))
-        with self.assertRaisesRegex(ValueError, "present the current brief"):
-            brief.confirm(run["id"], None)
-        brief.present(run["id"], "s1")
-        brief.confirm(run["id"], "s1")
-        runs.activate(run["id"], "Software engineer", "code", "s1")
-        path.write_text(BRIEF, encoding="utf-8")
-        brief.present(run["id"], "s1")
-        self.assertEqual(state.get_run(run["id"])["status"], "paused")
-        brief.confirm(run["id"], "s1")
-        self.assertEqual(state.get_run(run["id"])["brief_hash"], brief.digest(BRIEF))
+    def test_saved_general_criteria_need_no_repeat_approval(self):
+        run = self.prepared_run()
+        run_id = run["id"]
+        self.assertTrue(rubric.present(run_id, "s1")["approval_needed"])
+        self.assertEqual(state.get_run(run_id)["pending_approval"], "rubric")
+        state.write_json(rubric.saved_path("code", "Software engineer"),
+                         {"criteria": rubric.general_criteria(rubric.load(run_id))})
+        code, out, err = self.cli("--session", "s1", "present-rubric", "--run", run_id)
+        self.assertEqual(code, 0, err)
+        shown = json.loads(out)
+        self.assertFalse(shown["approval_needed"])
+        record = state.get_run(run_id)
+        self.assertEqual((record["status"], record["pending_approval"]), ("in_progress", None))
+        self.assertEqual(record["rubric_approval_hash"],
+                         rubric.approval_fingerprint(rubric.load(run_id), brief.digest(BRIEF)))
+        self.assertIn("step 2", runs.next_step(record))
+        brief.plan_path(run_id).write_text(PLAN, encoding="utf-8")
+        self.assertRegex(runs.next_step(record), "step 2: present-plan.*confirm-plan")
 
-    def test_unrelated_pause_cannot_be_confirmed_as_a_brief_reply(self):
-        run = self.start_intake()
-        brief.present(run["id"], None)
+    def test_unrelated_pause_cannot_be_approved_as_a_rubric_reply(self):
+        run = self.prepared_run()
+        rubric.present(run["id"], None)
         runs.pause(run["id"], "network down", None)
-        with self.assertRaisesRegex(ValueError, "resume the intake"):
-            brief.confirm(run["id"], None)
+        with self.assertRaisesRegex(ValueError, "resume the run"):
+            rubric.approve(run["id"], None)
         resumed = runs.resume(run["id"], None)
         self.assertEqual(resumed["status"], "paused")
-        self.assertEqual(resumed["reason"], state.WAITING_BRIEF)
-        self.assertIn("normal reply", runs.next_step(resumed))
+        self.assertEqual(resumed["reason"], state.WAITING_RUBRIC)
+        self.assertIn("waiting for the user's reply", runs.next_step(resumed))
 
     def test_prompt_hook_reminds_only_the_bound_session_and_never_approves(self):
-        run = self.start_intake()
-        brief.present(run["id"], "s1")
+        run = self.prepared_run()
+        rubric.present(run["id"], "s1")
         result = json.loads(self.prompt_hook({"session_id": "s1", "prompt": "Looks good"}))
         message = result["additionalContext"]
         self.assertIn(run["id"], message)
@@ -384,14 +390,14 @@ class BriefIntakeTest(IntakeHelpers, PluginTest):
         state.update_run(run["id"], lambda r: r.update(sessions="prefix-s1-suffix"))
         self.assertEqual(self.prompt_hook({"session_id": "s1"}), "")
         state.update_run(run["id"], lambda r: r.update(sessions=["s1"]))
-        self.assertIsNone(state.get_run(run["id"])["brief_hash"])
-        brief.confirm(run["id"], "s1")
+        self.assertIsNone(state.get_run(run["id"])["rubric_approval_hash"])
+        rubric.approve(run["id"], "s1")
         self.assertEqual(self.prompt_hook({"session_id": "s1"}), "")
 
-    def test_prompt_hook_does_not_choose_between_multiple_pending_briefs(self):
-        first, second = self.start_intake(), self.start_intake()
-        brief.present(first["id"], "s1")
-        brief.present(second["id"], "s1")
+    def test_prompt_hook_does_not_choose_between_multiple_pending_rubrics(self):
+        first, second = self.prepared_run(), self.prepared_run()
+        rubric.present(first["id"], "s1")
+        rubric.present(second["id"], "s1")
         result = json.loads(self.prompt_hook({"session_id": "s1", "prompt": "LGTM"}))
         self.assertIn("multiple", result["additionalContext"])
         self.assertIn(first["id"], result["additionalContext"])
@@ -399,79 +405,40 @@ class BriefIntakeTest(IntakeHelpers, PluginTest):
         self.assertIn("Do not assume", result["additionalContext"])
         self.assertIn("normal reply, not a question tool", result["additionalContext"])
 
-
-class UserResponseTest(IntakeHelpers, PluginTest):
-    def prepared_intake(self):
-        run = self.start_intake()
-        brief.present(run["id"], "s1")
-        brief.confirm(run["id"], "s1")
-        runs.activate(run["id"], "Software engineer", "code", "s1")
-        criteria = [criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")]
-        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
-        return run
-
-    def test_rubric_presentation_is_bound_to_content_and_revisable(self):
-        run = self.prepared_intake()
-        run_id = run["id"]
-        with self.assertRaisesRegex(ValueError, "present the current rubric"):
-            rubric.approve(run_id, "s1")
-        code, out, err = self.cli("--session", "s1", "present-rubric", "--run", run_id)
-        self.assertEqual(code, 0, err)
-        shown = json.loads(out)
-        self.assertEqual(shown["paths"]["rubric"], str(rubric.rubric_path(run_id)))
-        self.assertEqual(shown["run"]["reason"], state.WAITING_RUBRIC)
-        self.assertIn("normal reply", shown["next"])
-        message = json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"]
-        self.assertIn(f"{run_id} has a rubric", message)
-        self.assertEqual(self.prompt_hook({"session_id": "other"}), "")
-        data = rubric.load(run_id)
-        data["criteria"][1]["weight"] = 2
-        state.write_json(rubric.rubric_path(run_id), data)
-        self.assertIn("changed", runs.next_step(state.get_run(run_id)))
-        with self.assertRaisesRegex(ValueError, "present the current rubric"):
-            rubric.approve(run_id, "s1")
-        rubric.present(run_id, "s1")
-        approved = rubric.approve(run_id, "s1")
-        self.assertEqual(approved["status"], "in_progress")
-        self.assertEqual(approved["rubric_approval_hash"], rubric.fingerprint(data, approved["brief_hash"]))
-
-    def test_saved_general_criteria_need_no_repeat_approval(self):
-        run = self.prepared_intake()
-        data = rubric.load(run["id"])
-        general = [{k: v for k, v in c.items() if k not in rubric.REPO_SPECIFIC}
-                   for c in data["criteria"] if not c.get("ac")]
-        state.write_json(rubric.saved_path("code", "Software engineer"), {"criteria": general})
-        approved = rubric.approve(run["id"], "s1")
-        self.assertEqual(approved["status"], "in_progress")
-        self.assertIsNone(approved["pending_approval"])
-
     def test_plan_requires_presentation_and_changed_plan_cannot_be_confirmed(self):
-        run = self.prepared_intake()
+        run = self.prepared_run()
         run_id = run["id"]
         rubric.present(run_id, "s1")
         rubric.approve(run_id, "s1")
         path = brief.plan_path(run_id)
         path.write_text(PLAN, encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "present the current plan"):
+        with self.assertRaisesRegex(ValueError, "present the plan and wait"):
             brief.confirm_plan(run_id, "s1")
         code, out, err = self.cli("--session", "s1", "present-plan", "--run", run_id)
         self.assertEqual(code, 0, err)
         shown = json.loads(out)
+        self.assertEqual(shown["commands_note"], brief.COMMAND_SCOPE_NOTE)
         self.assertEqual(shown["paths"]["plan"], str(path))
         self.assertEqual(shown["run"]["reason"], state.WAITING_PLAN)
-        self.assertIn("normal reply", shown["next"])
+        self.assertFalse(shown["run"]["commands_approved"])
         path.write_text(PLAN + "\nAdditional detail.\n", encoding="utf-8")
         self.assertIn("changed", runs.next_step(state.get_run(run_id)))
-        with self.assertRaisesRegex(ValueError, "present the current plan"):
+        with self.assertRaisesRegex(ValueError, "plan changed after it was presented"):
             brief.confirm_plan(run_id, "s1")
         brief.present_plan(run_id, "s1")
-        confirmed = brief.confirm_plan(run_id, "s1")
+        code, out, err = self.cli("--session", "s1", "confirm-plan", "--run", run_id)
+        self.assertEqual(code, 0, err)
+        confirmed = json.loads(out)["run"]
         self.assertEqual(confirmed["status"], "in_progress")
+        self.assertTrue(confirmed["commands_approved"])
         self.assertEqual(confirmed["plan_hash"], brief.digest(path.read_text(encoding="utf-8")))
+        self.assertEqual(confirmed["approved_rubric_hash"], confirmed["rubric_approval_hash"])
+        self.assertEqual(confirmed["verification"],
+                         {"plan": "run hello.py locally and read its output.", "waived_by_user": None})
         self.assertFalse(Path(run["worktree"]).exists())
 
     def test_questions_are_visible_resumable_and_bound_to_the_presented_text(self):
-        run = self.start_intake()
+        run = self.new_run()
         run_id = run["id"]
         path = runs.question_path(run_id)
         path.write_text("Which greeting? A: hello; B: welcome.", encoding="utf-8")
@@ -483,7 +450,7 @@ class UserResponseTest(IntakeHelpers, PluginTest):
         self.assertIn("question", json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"])
         self.assertEqual(self.prompt_hook({"session_id": "s2"}), "")
         path.write_text("Which greeting? A: hello; B: goodbye.", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "present the current question"):
+        with self.assertRaisesRegex(ValueError, "question changed after it was presented"):
             runs.resolve_question(run_id, "s1")
         runs.pause(run_id, "network down", "s1")
         self.assertIn("is paused", json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"])
@@ -493,8 +460,8 @@ class UserResponseTest(IntakeHelpers, PluginTest):
         self.assertEqual(self.prompt_hook({"session_id": "s1"}), "")
 
     def test_hook_does_not_choose_between_different_pending_stages(self):
-        first = self.prepared_intake()
-        second = self.start_intake()
+        first = self.prepared_run()
+        second = self.new_run()
         rubric.present(first["id"], "s1")
         runs.question_path(second["id"]).write_text("Choose an option.", encoding="utf-8")
         runs.present_question(second["id"], "s1")
@@ -504,32 +471,23 @@ class UserResponseTest(IntakeHelpers, PluginTest):
         self.assertIn("Do not assume", message)
 
     def test_user_can_supersede_a_pending_rubric_to_change_the_brief(self):
-        run = self.prepared_intake()
+        run = self.prepared_run()
         run_id = run["id"]
         rubric.present(run_id, "s1")
+        runs.question_path(run_id).write_text("Shorter limit?", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "rubric is awaiting"):
-            brief.present(run_id, "s1")
+            runs.present_question(run_id, "s1")
         runs.dismiss_pending(run_id, "s1")
-        path = brief.brief_path(run_id)
-        path.write_text(BRIEF.replace("Under 30 lines", "Under 25 lines"), encoding="utf-8")
-        brief.present(run_id, "s1")
-        self.assertEqual(state.get_run(run_id)["reason"], state.WAITING_BRIEF)
-        brief.confirm(run_id, "s1")
-        self.assertIsNone(state.get_run(run_id)["rubric_approval_hash"])
-        with self.assertRaisesRegex(ValueError, "present the current rubric"):
+        with self.assertRaisesRegex(ValueError, "present the rubric and wait"):
             rubric.approve(run_id, "s1")
-
-    def test_existing_run_can_present_and_confirm_a_brief(self):
-        run = self.new_run(version=3)
-        run_id = run["id"]
-        brief.brief_path(run_id).write_text(BRIEF, encoding="utf-8")
-        brief.present(run_id, "s1")
-        self.assertIn("brief", json.loads(self.prompt_hook({"session_id": "s1"}))["additionalContext"])
-        self.assertEqual(brief.confirm(run_id, "s1")["status"], "in_progress")
+        changed = BRIEF.replace("Under 30 lines", "Under 25 lines")
+        brief.brief_path(run_id).write_text(changed, encoding="utf-8")
+        rubric.present(run_id, "s1")
+        self.assertEqual(state.get_run(run_id)["reason"], state.WAITING_RUBRIC)
+        self.assertEqual(rubric.approve(run_id, "s1")["brief_hash"], brief.digest(changed))
 
     def test_paused_question_blocks_preflight_and_attempt_checks(self):
-        criteria = [criterion("acs", ac=["AC-1", "AC-2"])]
-        run = self.ready_run(criteria, version=3)
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
         run_id = run["id"]
         runs.question_path(run_id).write_text("Run the checks?", encoding="utf-8")
         runs.present_question(run_id, "s1")
@@ -544,30 +502,65 @@ class UserResponseTest(IntakeHelpers, PluginTest):
         with self.assertRaisesRegex(runs.StakesError, "run is paused"):
             scoring.attach_reviews(run_id, PEER_REPORTS, "s1")
         with self.assertRaisesRegex(runs.StakesError, "run is paused"):
-            scoring.record_assessment(run_id, "acs", 7, "evidence", "s1")
-        with self.assertRaisesRegex(runs.StakesError, "run is paused"):
             scoring.score(run_id, "s1")
 
 
 class ReviewedWorkflowTest(PluginTest):
     def test_approval_order_and_deferred_worktree(self):
-        run = self.new_run(version=3)
+        run = self.new_run()
         path = Path(run["worktree"])
-        self.assertFalse(path.exists())
-        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
-        brief.confirm(run["id"], None)
-        state.write_json(rubric.rubric_path(run["id"]), {
-            "work_type": "code", "criteria": [criterion("acs", ac=["AC-1", "AC-2"])]})
+        self.write_contract(run["id"], [criterion("acs", ac=["AC-1", "AC-2"])])
         brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "approve the current rubric"):
-            brief.confirm_plan(run["id"], None)
+        with self.assertRaisesRegex(ValueError, "present the rubric"):
+            brief.present_plan(run["id"], None)
+        # a rubric without general criteria always needs approval, even with nothing (or something) saved
+        self.assertTrue(rubric.present(run["id"], None)["approval_needed"])
+        state.write_json(rubric.saved_path("code", "Software engineer"), {"criteria": [criterion("tests")]})
+        self.assertTrue(rubric.present(run["id"], None)["approval_needed"])
+        self.assertEqual(state.get_run(run["id"])["pending_approval"], "rubric")
         rubric.approve(run["id"], None)
+        brief.present_plan(run["id"], None)
         brief.confirm_plan(run["id"], None)
         self.assertFalse(path.exists())
+        with self.assertRaisesRegex(ValueError, "preflight-checks"):
+            rubric.lock(run["id"], None)
         scoring.preflight_checks(run["id"], None)
         rubric.lock(run["id"], None)
         self.assertTrue(path.exists())
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=path), run["base"])
+
+    def test_check_edit_after_approval_needs_only_a_new_preflight_but_a_weight_change_needs_approval(self):
+        run = self.new_run()
+        self.write_contract(run["id"], [criterion("tests", weight=3, check=FAIL),
+                                        criterion("acs", ac=["AC-1", "AC-2"])])
+        self.approve_rubric(run["id"])
+        self.approve_plan(run["id"])
+        self.repo.joinpath("uncommitted.txt").write_text("keep")
+
+        code, output, error = self.cli("preflight-checks", "--run", run["id"])
+        self.assertEqual(code, 0, error)
+        self.assertEqual([c["passed"] for c in json.loads(output)["checks"]], [False, True])
+        self.assertEqual((self.repo / "uncommitted.txt").read_text(), "keep")
+        record = state.get_run(run["id"])
+        self.assertIsNone(record["rubric_hash"])
+        self.assertEqual((record["attempt"], record["pending"]), (0, None))
+
+        path = rubric.rubric_path(run["id"])
+        data = rubric.load(run["id"])
+        data["criteria"][0]["check"] = PASS
+        state.write_json(path, data)
+        brief.verify_plan(state.get_run(run["id"]))  # approvals still hold
+        with self.assertRaisesRegex(ValueError, "preflight-checks"):
+            rubric.lock(run["id"], None)
+
+        data["criteria"][0]["weight"] = 2
+        state.write_json(path, data)
+        with self.assertRaisesRegex(ValueError, "rubric's criteria changed after approval"):
+            scoring.preflight_checks(run["id"], None)
+        data["criteria"][0]["weight"] = 3
+        state.write_json(path, data)
+        scoring.preflight_checks(run["id"], None)
+        self.assertTrue(rubric.lock(run["id"], None)["rubric_hash"])
 
     def test_findings_block_only_with_material_evidence_and_goal(self):
         criteria = [criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")]
@@ -584,7 +577,8 @@ class ReviewedWorkflowTest(PluginTest):
             {**concrete, "goal": "AC-99"},
         ]
         verdict = {"summary": "Review complete.", "reviewed_criteria": ["acs", "quality"],
-                   "advisory_scores": {"quality": {"score": 1, "reason": "A subjective concern"}}}
+                   "advisory_scores": {"quality": {"score": 1, "reason": "A subjective concern"}},
+                   "tampering": [], "gaming": []}
         result = scoring.evaluate_reviewed({"criteria": criteria}, checks, {**verdict, "findings": advisory}, BRIEF)
         self.assertTrue(result["retained"])
         self.assertEqual(result["unassessed"], ["quality"])
@@ -610,7 +604,8 @@ class ReviewedWorkflowTest(PluginTest):
         criteria = [criterion("acs", ac=["AC-1", "AC-2"]), criterion("coverage", "M", 3),
                     criterion("complexity", "M", 1), criterion("design", "H")]
         verdict = {"summary": "Review complete.", "reviewed_criteria": [c["id"] for c in criteria],
-                   "advisory_scores": {"design": {"score": 6, "reason": "Fits"}}, "findings": []}
+                   "advisory_scores": {"design": {"score": 6, "reason": "Fits"}}, "findings": [],
+                   "tampering": [], "gaming": []}
 
         def result(coverage, complexity, coverage_passed=True):
             checks = [{"id": "acs", "passed": True}, {"id": "coverage", "passed": coverage_passed, "value": coverage},
@@ -632,9 +627,9 @@ class ReviewedWorkflowTest(PluginTest):
 
     def test_metric_checks_print_their_value_and_the_runner_scores_it(self):
         measured = criterion("coverage", "M", check=python_command("print('3 of 4 lines'); print(85)"),
-                             points={"0": 40, "4": 75, "7": 90})
-        silent = criterion("silent", "M", check=python_command("print('no number here')"))
-        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"]), measured, silent], version=3)
+                             points={"0": 40, "4": 75, "7": 90}, ac=["AC-1"])
+        silent = criterion("silent", "M", check=python_command("print('no number here')"), ac=["AC-2"])
+        run = self.ready_run([measured, silent])
         (Path(run["worktree"]) / "work.txt").write_text("x", encoding="utf-8")
         scoring.attempt_done(run["id"], None, DOER_RECORD)
         checks = {c["id"]: c for c in scoring.run_checks(run["id"], None)["checks"]}
@@ -644,8 +639,7 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertIn("last output line", next(c for c in stored if c["id"] == "silent")["error"])
 
     def test_review_is_required_and_one_correction_is_allowed(self):
-        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")],
-                             version=3)
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")])
         (Path(run["worktree"]) / "work.txt").write_text("first", encoding="utf-8")
         scoring.attempt_done(run["id"], None, DOER_RECORD)
         scoring.run_checks(run["id"], None)
@@ -653,10 +647,10 @@ class ReviewedWorkflowTest(PluginTest):
             scoring.score(run["id"], None)
         finding = {"kind": "concrete", "severity": 5, "goal": "AC-1", "text": "Missing output",
                    "proof": "work.txt contains first", "impact": "Does not deliver the greeting"}
-        state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERDICT,
-                         {"attempt": 1, "summary": "Missing output.", "reviewed_criteria": ["acs", "quality"],
-                          "advisory_scores": {"quality": {"score": 2, "reason": "Missing output"}},
-                          "findings": [finding], "verification": verification()})
+        verdict = {"attempt": 1, "summary": "Missing output.", "reviewed_criteria": ["acs", "quality"],
+                   "advisory_scores": {"quality": {"score": 2, "reason": "Missing output"}},
+                   "findings": [finding], "verification": verification(), "tampering": [], "gaming": []}
+        state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERDICT, verdict)
         with self.assertRaisesRegex(runs.StakesError, "specialist reports are missing"):
             scoring.score(run["id"], None)
         with self.assertRaisesRegex(runs.StakesError, "already reviewed"):
@@ -665,10 +659,7 @@ class ReviewedWorkflowTest(PluginTest):
         with self.assertRaisesRegex(ValueError, "specialist reports"):
             scoring.attach_reviews(run["id"], {"quality": "No findings."}, None)
         scoring.attach_reviews(run["id"], PEER_REPORTS, None)
-        state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERDICT,
-                         {"attempt": 1, "summary": "Missing output.", "reviewed_criteria": ["acs", "quality"],
-                          "advisory_scores": {"quality": {"score": 2, "reason": "Missing output"}},
-                          "findings": [finding], "verification": verification()})
+        state.write_json(scoring.packet_dir(run["id"], 1) / scoring.VERDICT, verdict)
         self.assertEqual(scoring.score(run["id"], None)["decision"], "continue")
         result = self.attempt(run["id"], {"findings": [
             {"kind": "subjective", "severity": 5, "text": "Alternative design"}]}, change="corrected")
@@ -678,12 +669,9 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertFalse(result["findings"][0]["blocking"])
 
     def test_plan_cannot_excuse_itself_from_evidence_and_verification(self):
-        run = self.new_run(version=3)
-        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
-        brief.confirm(run["id"], None)
-        state.write_json(rubric.rubric_path(run["id"]), {
-            "work_type": "code", "criteria": [criterion("acs", ac=["AC-1", "AC-2"])]})
-        rubric.approve(run["id"], None)
+        run = self.new_run()
+        self.write_contract(run["id"], [criterion("acs", ac=["AC-1", "AC-2"])])
+        self.approve_rubric(run["id"])
         e2e = "- End-to-end verification: run hello.py locally and read its output."
         current = "- Current behavior: hello.py does not exist yet; confirmed from the repository tree."
         for old, new, error in ((e2e, "- End-to-end verification: Not feasible: no environment", "only the user"),
@@ -693,23 +681,45 @@ class ReviewedWorkflowTest(PluginTest):
             with self.subTest(new=new):
                 brief.plan_path(run["id"]).write_text(PLAN.replace(old, new), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, error):
-                    brief.confirm_plan(run["id"], None)
+                    brief.present_plan(run["id"], None)
         words = '"skip the testing, it is a one-line fix"'
-        brief.plan_path(run["id"]).write_text(PLAN.replace(e2e, f"- End-to-end verification: Waived by user: {words}"),
-                                              encoding="utf-8")
-        self.assertEqual(brief.confirm_plan(run["id"], None)["verification"],
-                         {"plan": None, "waived_by_user": words})
+        self.assertEqual(self.approve_plan(run["id"], PLAN.replace(
+            e2e, f"- End-to-end verification: Waived by user: {words}"))["verification"],
+            {"plan": None, "waived_by_user": words})
         scoring.preflight_checks(run["id"], None)
         rubric.lock(run["id"], None)
-        result = self.attempt(run["id"], {"findings": []})
+        result = self.attempt(run["id"], {})
         self.assertEqual(result["decision"], "retained")
         self.assertEqual(result["verification"], {"waived_by_user": words})
 
+    def test_plan_needs_every_section_the_user_reads(self):
+        self.assertEqual(brief.plan_errors(PLAN), [])
+        for heading in ("## Summary", "## Risks and Changes Ahead", "## Decisions Made for You",
+                        "## Detailed Plan", "## Commands", "## Independent Review"):
+            with self.subTest(heading=heading):
+                errors = "\n".join(brief.plan_errors(PLAN.replace(heading, "## Notes")))
+                self.assertIn(f"nonempty {heading}".lower(), errors.lower())
+        empty = PLAN.replace("- python hello.py\n", "")
+        self.assertIn("nonempty ## Commands", "\n".join(brief.plan_errors(empty)))
+
+    def test_resuming_a_draft_waiting_on_review_does_not_present_it_for_approval(self):
+        run_id = self.new_run()["id"]
+        self.write_contract(run_id, [criterion("acs", ac=["AC-1", "AC-2"])])
+        self.approve_rubric(run_id)
+        path = brief.plan_path(run_id)
+        path.write_text(PLAN.replace("The reviewer checked the whole plan; no unresolved findings.",
+                                     "Pending."), encoding="utf-8")
+        self.assertIn("have the doer finish", runs.next_step(state.get_run(run_id)))
+        with self.assertRaisesRegex(ValueError, "complete ## Independent Review"):
+            brief.present_plan(run_id, None)
+        self.assertIsNone(state.get_run(run_id)["pending_approval"])
+        self.assertTrue(self.approve_plan(run_id)["commands_approved"])
+
     def test_evaluators_own_verification_decides_retention_not_the_doers_word(self):
-        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])], version=3)
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
         with self.assertRaisesRegex(runs.StakesError, "--verification"):
             scoring.attempt_done(run["id"], None)
-        result = self.attempt(run["id"], {"findings": []}, verified=False)
+        result = self.attempt(run["id"], {}, verified=False)
         self.assertEqual(result["decision"], "continue")
         self.assertEqual(result["verification"]["outcome"], "failed")
 
@@ -721,7 +731,7 @@ class ReviewedWorkflowTest(PluginTest):
         scoring.attach_reviews(run["id"], PEER_REPORTS, None)
         self.assertIn("its own subagents", runs.next_step(state.get_run(run["id"])))
         verdict = {"attempt": n, "summary": "Reviewed.", "reviewed_criteria": ["acs"], "advisory_scores": {},
-                   "findings": []}
+                   "findings": [], "tampering": [], "gaming": []}
         for report, error in ((None, "verification is missing"),
                               (verification(outcome="blocked"), "could not use the result"),
                               ({**verification(), "outcome": "failed"}, "contradicts")):
@@ -738,16 +748,15 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertEqual(result["verification"]["outcome"], "passed")
 
     def test_user_can_waive_a_blocked_verification_only_by_confirming_it(self):
-        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])], version=3)
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
         run_id = run["id"]
-        (Path(run["worktree"]) / "work.txt").write_text("work")
-        n = scoring.attempt_done(run_id, None, DOER_RECORD)["attempt"]
-        scoring.run_checks(run_id, None)
-        scoring.attach_reviews(run_id, PEER_REPORTS, None)
+        n = self.snapshot(run_id, "work")
         packet = scoring.packet_dir(run_id, n)
         state.write_json(packet / scoring.VERDICT, {"attempt": n, "summary": "Reviewed.", "reviewed_criteria": ["acs"],
                                                     "advisory_scores": {}, "findings": [],
+                                                    "tampering": [], "gaming": [],
                                                     "verification": verification(outcome="blocked")})
+        self.assertIn("retry within the approved plan", runs.next_step(state.get_run(run_id)))
         with self.assertRaisesRegex(runs.StakesError, "could not use the result"):
             scoring.score(run_id, None)
         with self.assertRaisesRegex(ValueError, "present-waiver"):
@@ -758,7 +767,7 @@ class ReviewedWorkflowTest(PluginTest):
         code, out, error = self.cli("present-waiver", "--run", run_id, "--user-words", "I'll test it myself")
         self.assertEqual(code, 0, error)
         self.assertEqual(json.loads(out)["run"]["reason"], state.WAITING_WAIVER)
-        self.assertIn("waiting for the user's response to the waiver", runs.next_step(state.get_run(run_id)))
+        self.assertIn("waiting for the user's reply to the waiver", runs.next_step(state.get_run(run_id)))
         code, _, error = self.cli("waive-verification", "--run", run_id)
         self.assertEqual(code, 0, error)
         result = scoring.score(run_id, None)
@@ -766,7 +775,7 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertEqual(result["verification"], {"waived_by_user": "I'll test it myself"})
 
     def test_restart_preserves_history_and_task_lessons_at_original_base(self):
-        run = self.new_run(version=3)
+        run = self.new_run(work_type="document", profile="Travel planner")
         with self.assertRaisesRegex(runs.StakesError, "finished run"):
             runs.restart(run["id"], None)
         task_memory = memory.context_file("task", run)
@@ -779,17 +788,15 @@ class ReviewedWorkflowTest(PluginTest):
         self.assertNotEqual(run["id"], restarted["id"])
         self.assertEqual(restarted["base"], run["base"])
         self.assertEqual(restarted["restarted_from"], run["id"])
-        self.assertIsNone(restarted["profile"])
-        self.assertEqual(restarted["suggested_profile"], run["profile"])
+        self.assertEqual((restarted["profile"], restarted["work_type"]), ("Travel planner", "document"))
         self.assertEqual(state.get_run(run["id"])["status"], "fired")
         self.assertIn("Respect the user's preference", memory.show(restarted["repo"], restarted))
 
     def test_document_work_needs_an_evaluator_but_not_coding_specialists(self):
         run = self.ready_run([criterion("deliverable", "H", ac=["AC-1", "AC-2"])],
-                             version=3, work_type="document", profile="Travel planner")
-        result = self.attempt(run["id"], {"findings": [],
-                                          "advisory_scores": {"deliverable": {
-                                              "score": None, "reason": "Not enough evidence."}}})
+                             work_type="document", profile="Travel planner")
+        result = self.attempt(run["id"], {"advisory_scores": {"deliverable": {
+            "score": None, "reason": "Not enough evidence."}}})
         self.assertEqual(result["decision"], "retained")
         self.assertIsNone(result["code_score"])
         self.assertIsNone(result["advisory_scores"]["deliverable"]["score"])
@@ -839,18 +846,20 @@ class BriefTest(unittest.TestCase):
         errors = "\n".join(brief.check(text))
         self.assertIn("R-2 maps to no acceptance criterion", errors)
         self.assertIn("AC-1 uses vague terms", errors)
-        self.assertIn("unanswered blocking question", errors)
+        self.assertIn("blocking question without an 'Answer:' or a proposed 'Default:'", errors)
+
+    def test_blocking_question_with_a_proposed_default_passes(self):
+        self.assertEqual(brief.check(BRIEF.replace("Answer: hello", "Default: hello")), [])
 
 
 class RubricTest(PluginTest):
     def test_metric_criteria_map_a_measured_value_through_monotonic_points(self):
-        def errors(*criteria, legacy=False):
-            return "\n".join(rubric.validate({"criteria": list(criteria)}, "code", human_assessment=not legacy))
+        def errors(*criteria):
+            return "\n".join(rubric.validate({"criteria": list(criteria)}))
         self.assertIn("needs 'points'", errors({**criterion("m", "M"), "points": None}))
         self.assertIn("strictly increase or strictly decrease",
                       errors(criterion("m", "M", points={"0": 10, "4": 30, "7": 20})))
         self.assertIn("only M criteria have 'points'", errors(criterion("a", points={"0": 0, "7": 1})))
-        self.assertIn("not supported in legacy runs", errors(criterion("m", "M"), legacy=True))
         self.assertEqual(errors(criterion("m", "M", points={"0": 30, "4": 15, "7": 5})), "")
         lower_is_better = {"0": 30, "4": 15, "7": 5}
         self.assertEqual([rubric.metric_score(lower_is_better, v) for v in (40, 30, 10, 5, 2)],
@@ -862,15 +871,15 @@ class RubricTest(PluginTest):
                                                    criterion("gate", "A", 5)]),
                          {"metric_share": 0.7, "metric_share_target": 0.7})
 
-    def test_new_rubric_rejects_model_judgment_and_instant_fail(self):
+    def test_rubric_rejects_model_judgment_levels_and_instant_gates(self):
         criteria = [criterion("review", "D", ac=["AC-1"]), criterion("checks", gate="instant")]
-        errors = "\n".join(rubric.validate({"criteria": criteria}, "code", ["AC-1"], human_assessment=True))
-        self.assertIn("not an LLM judgment", errors)
-        self.assertIn("instant gates are not supported", errors)
+        errors = "\n".join(rubric.validate({"criteria": criteria}, ["AC-1"]))
+        self.assertIn("level must be one of A, B, H, M", errors)
+        self.assertIn("gate must be 'hard'", errors)
 
-    def test_new_saved_rubrics_are_isolated_by_profile_and_type(self):
+    def test_saved_rubrics_are_isolated_by_profile_and_type(self):
         run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])],
-                             legacy=False, profile="UX researcher")
+                             profile="UX researcher")
         saved = rubric.save_general(run["id"])
         self.assertEqual(saved, rubric.saved_path("code", "ux researcher"))
         self.assertNotEqual(saved, rubric.saved_path("code", "attorney"))
@@ -878,35 +887,13 @@ class RubricTest(PluginTest):
         self.assertNotEqual(rubric.saved_path("document", "A/B"), rubric.saved_path("document", "A B"))
         self.assertEqual(json.loads(saved.read_text())["profile"], "UX researcher")
 
-    def test_preflight_reports_baseline_failures_without_touching_worktree_or_scoring(self):
-        run = self.new_run()
-        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
-        brief.confirm(run["id"], None)
-        criteria = [criterion("tests", weight=3, check=FAIL), criterion("acs", ac=["AC-1", "AC-2"])]
-        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
-        worktree = Path(run["worktree"])
-        (worktree / "uncommitted.txt").write_text("keep")
-
-        code, output, error = self.cli("preflight-checks", "--run", run["id"])
-        self.assertEqual(code, 0, error)
-        self.assertEqual([c["passed"] for c in json.loads(output)["checks"]], [False, True])
-        self.assertEqual((worktree / "uncommitted.txt").read_text(), "keep")
-        record = state.get_run(run["id"])
-        self.assertIsNone(record["rubric_hash"])
-        self.assertEqual(record["attempt"], 0)
-        self.assertIsNone(record["pending"])
-        criteria[0]["check"] = PASS
-        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
-        with self.assertRaisesRegex(ValueError, "preflight-checks"):
-            rubric.lock(run["id"], None)
-
     def test_lock_rejects_invalid_check_syntax_before_freezing_rubric(self):
         run = self.new_run()
-        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
-        brief.confirm(run["id"], None)
         invalid = "if (" if os.name == "nt" else "if then"
-        criteria = [criterion("tests", weight=3, check=invalid), criterion("acs", ac=["AC-1", "AC-2"])]
-        state.write_json(rubric.rubric_path(run["id"]), {"work_type": "code", "criteria": criteria})
+        self.write_contract(run["id"], [criterion("tests", weight=3, check=invalid),
+                                        criterion("acs", ac=["AC-1", "AC-2"])])
+        self.approve_rubric(run["id"])
+        self.approve_plan(run["id"])
 
         with self.assertRaisesRegex(ValueError, "invalid .* syntax"):
             rubric.lock(run["id"], None)
@@ -926,17 +913,14 @@ class RubricTest(PluginTest):
                 exit_code, output = proctree.run(command, str(self.tmp), dict(os.environ), 20)
                 self.assertEqual(exit_code, expected, output)
 
-    def test_code_share_and_ac_coverage_are_enforced(self):
-        criteria = [criterion("design", "D", 2), criterion("t1", ac=["AC-1"])]
-        errors = "\n".join(rubric.validate({"criteria": criteria}, "code", ["AC-1", "AC-2"]))
-        self.assertIn("code-measured share is 33%", errors)
+    def test_ac_coverage_is_enforced(self):
         criteria = [criterion("tests", weight=3), criterion("t1", ac=["AC-1"])]
-        self.assertEqual(rubric.validate({"criteria": criteria}, "code", ["AC-1", "AC-2"]),
+        self.assertEqual(rubric.validate({"criteria": criteria}, ["AC-1", "AC-2"]),
                          ["AC-2 is not scored by any criterion"])
 
     def test_gate_only_on_code_levels_and_general_criteria_need_sources(self):
         errors = "\n".join(rubric.validate({"criteria": [
-            criterion("d", "D", gate="hard"), {**criterion("a"), "sources": [{"url": "http://x"}]}]}, "code"))
+            criterion("h", "H", gate="hard"), {**criterion("a"), "sources": [{"url": "http://x"}]}]}))
         self.assertIn("gate must be", errors)
         self.assertIn("needs sources", errors)
 
@@ -946,8 +930,8 @@ class RubricTest(PluginTest):
         data = json.loads(path.read_text())
         data["criteria"][0]["check"] = "exit 0"
         state.write_json(path, data)
-        with self.assertRaises(ValueError):
-            scoring.attempt_done(run["id"], None)
+        with self.assertRaisesRegex(ValueError, "changed after locking"):
+            scoring.attempt_done(run["id"], None, DOER_RECORD)
 
     def test_saved_rubric_keeps_the_standards_but_not_this_repos_commands(self):
         run = self.ready_run([criterion("tests", weight=3, timeout=60), criterion("acs", ac=["AC-1", "AC-2"])])
@@ -965,7 +949,7 @@ class RubricTest(PluginTest):
             data = json.loads(path.read_text(encoding="utf-8"))
             with self.subTest(path.name):
                 shipped = rubric.builtin(data["work_type"], data["profile"].upper())
-                self.assertEqual(rubric.general_errors(shipped, shipped["work_type"]), [])
+                self.assertEqual(rubric.general_errors(shipped), [])
                 self.assertFalse(any(c.get("check") or c.get("ac") for c in shipped["criteria"]))
                 if shipped["work_type"] == "code":
                     self.assertLessEqual(pip_ids, {c["id"] for c in shipped["criteria"]})
@@ -986,221 +970,184 @@ class RubricTest(PluginTest):
         self.assertIsNone(lookup("Security engineer")["builtin"])
 
 
-class ScoringTest(PluginTest):
-    def setUp(self):
-        super().setUp()
-        self.rubric = {"criteria": [criterion("tests", weight=3, gate="hard"), criterion("acs", ac=["AC-1"]),
-                                    criterion("review", "C", 1), criterion("design", "D", 1)]}
-        self.checks = [{"id": "tests", "passed": True}, {"id": "acs", "passed": True}]
+class TamperingTest(PluginTest):
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message)
+        return self.git("rev-parse", "HEAD")
 
-    def judged(self, review=7, design=7, findings=()):
-        return {"scores": {"review": {"score": review, "proof": "a.py:1" if review < 6 else ""},
-                           "design": {"score": design}}, "findings": list(findings)}
+    def test_changes_that_could_pass_checks_without_better_work_are_listed(self):
+        tests = self.repo / "tests"
+        tests.mkdir()
+        (tests / "test_a.py").write_text("def test_a():\n    assert f() == 1\n    assert g() == 2\n\n"
+                                         "def test_b():\n    assert True\n")
+        (tests / "test_old.py").write_text("def test_old():\n    assert True\n")
+        (self.repo / "pytest.ini").write_text("[pytest]\naddopts = -q\n")
+        (self.repo / "src.py").write_text("import os\n")
+        old = self.commit("base")
+        (tests / "test_old.py").unlink()
+        (tests / "test_a.py").write_text("def test_a():\n    pass\n\n@pytest.mark.skip\ndef test_b():\n"
+                                         "    assert True\n")
+        (self.repo / "pytest.ini").write_text("[pytest]\naddopts = -q --deselect tests/test_a.py\n")
+        (self.repo / "src.py").write_text("import os  # noqa: F401\n")
+        new = self.commit("change")
 
-    def test_all_good_is_retained_and_scores_are_split(self):
-        result = scoring.evaluate(self.rubric, self.checks, self.judged())
-        self.assertTrue(result["retained"])
-        self.assertEqual((result["code_score"], result["judged_score"]), (7, 7))
+        items = tampering.find(str(self.repo), old, new)
+        found = {(i["kind"], i["file"]) for i in items}
+        self.assertIn(("deleted test file", "tests/test_old.py"), found)
+        self.assertIn(("test, lint, coverage or CI configuration changed", "pytest.ini"), found)
+        self.assertIn(("assertions removed", "tests/test_a.py"), found)
+        self.assertIn(("test skipped", "tests/test_a.py"), found)
+        self.assertIn(("check suppressed", "src.py"), found)
+        self.assertEqual([i["id"] for i in items], [f"T{n}" for n in range(1, len(items) + 1)])
+        self.assertEqual(tampering.find(str(self.repo), old, old), [])
 
-    def test_failed_hard_gate_blocks_retention_even_with_perfect_judgment(self):
-        result = scoring.evaluate(self.rubric, [{"id": "tests", "passed": False}, self.checks[1]],
-                                  {**self.judged(), "scores": {**self.judged()["scores"], "tests": {"score": 7}}})
+    def test_changed_repository_file_referenced_by_a_rubric_check_is_listed(self):
+        check = self.repo / "tools" / "check_api.py"
+        check.parent.mkdir()
+        check.write_text("print('before')\n")
+        old = self.commit("base")
+        check.write_text("print('after')\n")
+        new = self.commit("change")
+
+        items = tampering.find(str(self.repo), old, new, ['python "tools/check_api.py"'])
+        self.assertIn(("rubric check references a changed repository file", "tools/check_api.py"),
+                      {(item["kind"], item["file"]) for item in items})
+
+    def test_packets_list_tampering_and_a_second_attempt_sees_what_changed_since_the_first(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
+        first = self.attempt(run["id"], {"findings": [BLOCKING]}, change="first")
+        self.assertEqual(first["decision"], "continue")
+        packet1 = scoring.packet_dir(run["id"], 1)
+        self.assertEqual(state.read_json(packet1 / scoring.TAMPERING), [])
+        self.assertFalse((packet1 / "since-previous.patch").exists())
+
+        n = self.snapshot(run["id"], "x = 1  # noqa\n", name="work.py")
+        packet = scoring.packet_dir(run["id"], n)
+        items = state.read_json(packet / scoring.TAMPERING)
+        self.assertEqual([(i["id"], i["kind"], i["file"]) for i in items], [("T1", "check suppressed", "work.py")])
+        since = (packet / "since-previous.patch").read_text(encoding="utf-8")
+        self.assertIn("work.py", since)
+        self.assertNotIn("work.txt", since)
+        self.assertEqual(state.read_json(packet / "previous-checks.json"), [{"id": "acs", "passed": True}])
+
+        with self.assertRaisesRegex(ValueError, "every tampering.json item exactly once: T1"):
+            self.judge(run["id"], n, {"tampering": []})
+        with self.assertRaisesRegex(ValueError, "gaming array"):
+            self.judge(run["id"], n, {"gaming": None})
+        result = self.judge(run["id"], n, {})
+        self.assertEqual(result["decision"], "retained")
+        self.assertEqual(result["tampering"][0]["ruling"], "justified")
+
+    def test_a_gaming_ruling_fails_the_attempt(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
+        n = self.snapshot(run["id"], "x = 1  # noqa\n", name="work.py")
+        result = self.judge(run["id"], n, {"tampering": [
+            {"id": "T1", "ruling": "gaming", "reason": "Hides a lint failure the rubric measures."}]})
         self.assertFalse(result["retained"])
-        self.assertEqual(result["gate"], 1)
-        self.assertIn("judged score ignored", result["notes"][0])
+        self.assertEqual(result["decision"], "continue")
+        self.assertEqual(result["gaming"][0]["tampering"], "T1")
 
-    def test_missing_review_scores_zero_and_low_c_score_needs_proof(self):
-        verdict = self.judged()
-        del verdict["scores"]["design"]
-        self.assertFalse(scoring.evaluate(self.rubric, self.checks, verdict)["retained"])
-        verdict = self.judged(review=3)
-        verdict["scores"]["review"]["proof"] = ""
-        with self.assertRaises(ValueError):
-            scoring.evaluate(self.rubric, self.checks, verdict)
-
-    def test_unproven_serious_finding_counts_as_a_nit(self):
-        unproven = scoring.evaluate(self.rubric, self.checks, self.judged(findings=[{"severity": 6, "text": "x"}]))
-        proven = scoring.evaluate(self.rubric, self.checks,
-                                  self.judged(findings=[{"severity": 6, "text": "x", "proof": "a.py:2"}]))
-        self.assertTrue(unproven["retained"])
-        self.assertFalse(proven["retained"])
-
-    def test_fewer_open_serious_findings_rank_higher_when_rewards_tie(self):
-        def proven(severity):
-            return {"severity": severity, "text": "x", "proof": "a.py:2"}
-        two = scoring.evaluate(self.rubric, self.checks, self.judged(findings=[proven(5), proven(4)]))
-        one = scoring.evaluate(self.rubric, self.checks, self.judged(findings=[proven(5)]))
-        self.assertEqual(two["reward"], one["reward"])
-        self.assertGreater(scoring.rank(one), scoring.rank(two))
+    def test_reported_gaming_fails_the_attempt_even_without_tampering_items(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
+        gaming = [{"text": "Output hard-coded for the check's input", "evidence": "work.txt:1"}]
+        result = self.attempt(run["id"], {"gaming": gaming})
+        self.assertFalse(result["retained"])
+        self.assertEqual((result["decision"], result["gaming"]), ("continue", gaming))
+        self.assertLess(scoring.rank(result), scoring.rank({**result, "gaming": []}))
 
 
 class AttemptLoopTest(PluginTest):
     def test_snapshot_preserves_grouped_commits_and_scores_the_combined_work(self):
-        run = self.ready_run([criterion("tests", ac=["AC-1", "AC-2"])], legacy=False)
+        run = self.ready_run([criterion("tests", ac=["AC-1", "AC-2"])])
         worktree = Path(run["worktree"])
         (worktree / "first.txt").write_text("first group")
         self.git("add", "first.txt", cwd=worktree)
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first group", cwd=worktree)
-        (worktree / "second.txt").write_text("second group")
 
-        packet = Path(scoring.attempt_done(run["id"], None)["packet"])
+        n = self.snapshot(run["id"], "second group", name="second.txt")
         commits = self.git("log", "--reverse", "--format=%s", f"{run['base']}..HEAD", cwd=worktree).splitlines()
         self.assertEqual(commits, ["first group", f"stakes {run['id']}: attempt 1"])
-        diff = (packet / "diff.patch").read_text(encoding="utf-8")
+        diff = (scoring.packet_dir(run["id"], n) / "diff.patch").read_text(encoding="utf-8")
         self.assertIn("first.txt", diff)
         self.assertIn("second.txt", diff)
-        scoring.run_checks(run["id"], None)
-        self.assertEqual(scoring.score(run["id"], None)["decision"], "retained")
+        self.assertEqual(self.judge(run["id"], n, {})["decision"], "retained")
 
-    def test_new_run_requires_a_reviewed_approved_plan_and_freezes_it(self):
-        run = self.new_run(legacy=False, profile="UX researcher")
+    def test_run_requires_a_reviewed_approved_plan_and_freezes_it(self):
+        run = self.new_run(profile="UX researcher")
         self.assertEqual((run["profile"], run["max_attempts"]), ("UX researcher", 2))
-        brief.brief_path(run["id"]).write_text(BRIEF, encoding="utf-8")
-        brief.confirm(run["id"], None)
-        state.write_json(rubric.rubric_path(run["id"]),
-                         {"criteria": [criterion("acs", ac=["AC-1", "AC-2"])]})
+        self.write_contract(run["id"], [criterion("acs", ac=["AC-1", "AC-2"])])
+        self.approve_rubric(run["id"])
         with self.assertRaises((ValueError, FileNotFoundError)):
             scoring.preflight_checks(run["id"], None)
+        runs.ensure_worktree(run)
         (Path(run["worktree"]) / "work.txt").write_text("premature implementation")
-        brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
+        path = brief.plan_path(run["id"])
+        path.write_text(PLAN, encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "before plan approval"):
-            brief.confirm_plan(run["id"], None)
+            brief.present_plan(run["id"], None)
         (Path(run["worktree"]) / "work.txt").unlink()
-        brief.plan_path(run["id"]).write_text(PLAN.replace("## Independent Review", "## Notes"), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "Independent Review"):
-            brief.confirm_plan(run["id"], None)
-        brief.plan_path(run["id"]).write_text(PLAN.replace("- Beyond the request: None\n", ""), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "Beyond the request"):
-            brief.confirm_plan(run["id"], None)
-        brief.plan_path(run["id"]).write_text(PLAN.replace("- Not delivered: None\n", ""), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "Not delivered"):
-            brief.confirm_plan(run["id"], None)
-        embedded = PLAN.replace("- Beyond the request: None\n- Not delivered: None\n",
-                                "We note Beyond the request: None and Not delivered: None in prose.\n")
-        brief.plan_path(run["id"]).write_text(embedded, encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "Beyond the request.*Not delivered"):
-            brief.confirm_plan(run["id"], None)
-        brief.plan_path(run["id"]).write_text(PLAN.replace("- Not delivered: None", "- Not delivered:"),
-                                              encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "Not delivered"):
-            brief.confirm_plan(run["id"], None)
-        brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
-        brief.confirm_plan(run["id"], None)
+        for text, error in ((PLAN.replace("## Independent Review", "## Notes"), "(?i)Independent Review"),
+                            (PLAN.replace("- Beyond the request: None\n", ""), "Beyond the request"),
+                            (PLAN.replace("- Not delivered: None\n", ""), "Not delivered"),
+                            (PLAN.replace("- Beyond the request: None\n- Not delivered: None\n",
+                                          "We note Beyond the request: None and Not delivered: None in prose.\n"),
+                             "Beyond the request.*Not delivered"),
+                            (PLAN.replace("- Not delivered: None", "- Not delivered:"), "Not delivered")):
+            with self.subTest(error=error):
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    brief.present_plan(run["id"], None)
+        self.approve_plan(run["id"])
         scoring.preflight_checks(run["id"], None)
         rubric.lock(run["id"], None)
-        brief.plan_path(run["id"]).write_text(PLAN + "\nChanged approach.", encoding="utf-8")
+        path.write_text(PLAN + "\nChanged approach.", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "plan"):
-            scoring.attempt_done(run["id"], None)
-        brief.plan_path(run["id"]).write_text(PLAN, encoding="utf-8")
-        scoring.attempt_done(run["id"], None)
-        brief.plan_path(run["id"]).write_text(PLAN + "\nChanged approach.", encoding="utf-8")
+            scoring.attempt_done(run["id"], None, DOER_RECORD)
+        path.write_text(PLAN, encoding="utf-8")
+        scoring.attempt_done(run["id"], None, DOER_RECORD)
+        path.write_text(PLAN + "\nChanged approach.", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "new run"):
+            brief.present_plan(run["id"], None)
         with self.assertRaisesRegex(ValueError, "new run"):
             brief.confirm_plan(run["id"], None)
         with self.assertRaisesRegex(ValueError, "plan"):
             scoring.run_checks(run["id"], None)
 
-    def test_new_workflow_requires_human_assessment_and_never_uses_llm_verdict(self):
-        run = self.ready_run([criterion("tests", ac=["AC-1"]),
-                              criterion("quality", "H", ac=["AC-2"])], legacy=False)
-        n = scoring.attempt_done(run["id"], None)["attempt"]
-        scoring.run_checks(run["id"], None)
-        state.write_json(scoring.packet_dir(run["id"], n) / scoring.VERDICT,
-                         {"attempt": n, "scores": {"quality": {"score": 7}}})
-        with self.assertRaisesRegex(ValueError, "human assessment required"):
-            scoring.score(run["id"], None)
-        with self.assertRaisesRegex(ValueError, "evidence"):
-            scoring.record_assessment(run["id"], "quality", 7, " ", None)
-        with self.assertRaisesRegex(ValueError, "not a human"):
-            scoring.record_assessment(run["id"], "tests", 7, "Evidence", None)
-        code, _, error = self.cli("assess", "--run", run["id"], "--criterion", "quality",
-                                  "--score", "6", "--evidence", "Reviewed the result")
-        self.assertEqual(code, 0, error)
-        result = scoring.score(run["id"], None)
-        self.assertEqual(result["decision"], "retained")
-        self.assertEqual(result["human_assessments"]["quality"]["evidence"], "Reviewed the result")
-        self.assertEqual(result["criteria"][1]["source"], "human")
-
-    def test_new_workflow_allows_one_correction_even_if_human_assessment_fails(self):
-        run = self.ready_run([criterion("tests", ac=["AC-1"]),
-                              criterion("quality", "H", ac=["AC-2"])], legacy=False)
-        for expected in ("continue", "fired"):
-            n = scoring.attempt_done(run["id"], None)["attempt"]
-            scoring.run_checks(run["id"], None)
-            scoring.record_assessment(run["id"], "quality", 5, "Does not satisfy the bar", None)
-            result = scoring.score(run["id"], None)
-            self.assertEqual(result["decision"], expected)
-        self.assertEqual(n, 2)
-
-    def test_failed_checks_allow_correction_without_pretending_human_review_occurred(self):
-        check = python_command("import pathlib, sys; sys.exit(not pathlib.Path('work.txt').exists())")
-        run = self.ready_run([criterion("tests", ac=["AC-1"], check=check),
-                              criterion("quality", "H", ac=["AC-2"])], legacy=False)
-        scoring.attempt_done(run["id"], None)
-        scoring.run_checks(run["id"], None)
-        first = scoring.score(run["id"], None)
-        self.assertEqual((first["decision"], first["unassessed"]), ("continue", ["quality"]))
-        (Path(run["worktree"]) / "work.txt").write_text("fixed")
-        scoring.attempt_done(run["id"], None)
-        scoring.run_checks(run["id"], None)
-        with self.assertRaisesRegex(ValueError, "human assessment required"):
-            scoring.score(run["id"], None)
-        scoring.record_assessment(run["id"], "quality", 7, "Reviewed", None)
-        self.assertEqual(scoring.score(run["id"], None)["decision"], "retained")
-
-    def test_document_workflow_uses_role_rubric_and_cli_human_assessment(self):
-        run = self.ready_run([criterion("completeness", ac=["AC-1"]),
-                              criterion("professional-quality", "H", ac=["AC-2"])],
-                             legacy=False, profile="Contract attorney", work_type="document")
-        self.assertEqual(state.get_run(run["id"])["profile"], "Contract attorney")
-        self.assertEqual(self.cli("attempt-done", "--run", run["id"])[0], 0)
-        self.assertEqual(self.cli("run-checks", "--run", run["id"])[0], 0)
-        code, _, error = self.cli("score", "--run", run["id"])
-        self.assertEqual(code, 1)
-        self.assertIn("human assessment required", error)
-        self.assertEqual(self.cli("assess", "--run", run["id"], "--criterion", "professional-quality",
-                                  "--score", "7", "--evidence", "Reviewed supporting evidence")[0], 0)
-        code, out, error = self.cli("score", "--run", run["id"])
-        self.assertEqual(code, 0, error)
-        self.assertEqual(json.loads(out)["decision"], "retained")
-
-    def test_worse_attempt_is_reset_to_best_and_third_miss_is_fired(self):
-        run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"]),
-                              criterion("design", "D", 1)])
-        first = self.attempt(run["id"], {"scores": {"design": {"score": 1}}}, "first")
+    def test_worse_attempt_is_reset_to_best_and_second_miss_is_fired(self):
+        run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
+        first = self.attempt(run["id"], {"findings": [BLOCKING]}, "first")
         self.assertEqual(first["decision"], "continue")
-        second = self.attempt(run["id"], {"scores": {"design": {"score": 0}}}, "second")
-        self.assertEqual((second["decision"], second["best_attempt"]), ("continue", 1))
+        second = self.attempt(run["id"], {"findings": [{**BLOCKING, "severity": 6}]}, "second")
+        self.assertEqual((second["decision"], second["best_attempt"]), ("fired", 1))
         worktree = Path(state.get_run(run["id"])["worktree"])
         self.assertEqual((worktree / "work.txt").read_text(), "first")
-        third = self.attempt(run["id"], {"scores": {"design": {"score": 1}}}, "third")
-        self.assertEqual(third["decision"], "fired")
         self.assertEqual(state.get_run(run["id"])["status"], "fired")
         self.assertIn(f"stakes/{run['id']}/attempt-2", self.git("tag", "--list", cwd=worktree))
         with self.assertRaises(runs.StakesError):
-            scoring.attempt_done(run["id"], None)
+            scoring.attempt_done(run["id"], None, DOER_RECORD)
 
-    def test_good_attempt_stops_early_and_instant_gate_fires(self):
+    def test_good_attempt_stops_early(self):
         run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
         self.assertEqual(self.attempt(run["id"], {})["decision"], "retained")
-        run = self.ready_run([criterion("security", weight=3, gate="instant", check=FAIL),
-                              criterion("acs", ac=["AC-1", "AC-2"])])
-        self.assertEqual(self.attempt(run["id"], {})["decision"], "fired")
+        self.assertEqual(state.get_run(run["id"])["status"], "retained")
 
     def test_packet_holds_only_the_evidence(self):
         run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
-        packet = Path(scoring.attempt_done(run["id"], None)["packet"])
+        packet = Path(scoring.attempt_done(run["id"], None, DOER_RECORD)["packet"])
         self.assertEqual(sorted(p.name for p in packet.iterdir()),
-                         ["brief.md", "diff.patch", "files.txt", "meta.json", "rubric.json"])
+                         ["brief.md", "diff.patch", scoring.DOER_VERIFICATION, "files.txt", "meta.json",
+                          "rubric.json", scoring.TAMPERING])
         with self.assertRaises(runs.StakesError):
             scoring.score(run["id"], None)  # no checks and no verdict yet
 
     def test_contract_and_worktree_are_frozen_once_an_attempt_is_snapshotted(self):
         run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
-        scoring.attempt_done(run["id"], None)
+        scoring.attempt_done(run["id"], None, DOER_RECORD)
         path = brief.brief_path(run["id"])
         path.write_text(BRIEF.replace("A hello script.", "A goodbye script."), encoding="utf-8")
-        with self.assertRaises(ValueError):
-            brief.confirm(run["id"], None)
+        with self.assertRaisesRegex(ValueError, "attempts have started"):
+            rubric.present(run["id"], None)
         path.write_text(BRIEF, encoding="utf-8")
         with self.assertRaises(ValueError):
             rubric.lock(run["id"], None)
@@ -1214,19 +1161,44 @@ class AttemptLoopTest(PluginTest):
                                "subprocess.run([sys.executable, '-c', 'import time; time.sleep(60)'])")
         run = self.ready_run([criterion("tests", weight=3, check=writes),
                               criterion("acs", ac=["AC-1", "AC-2"], check=hangs, timeout=1)])
-        scoring.attempt_done(run["id"], None)
+        scoring.attempt_done(run["id"], None, DOER_RECORD)
         started = time.monotonic()
         result = scoring.run_checks(run["id"], None)
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(result["timed_out"], ["acs"])
         self.assertFalse((Path(run["worktree"]) / "artifact.txt").exists())
 
+    def test_protected_rubric_check_files_run_and_are_bound_to_the_lock(self):
+        run_id = self.new_run()["id"]
+        checks = rubric.checks_dir(run_id)
+        if os.name == "nt":
+            script = checks / "pass.ps1"
+            script.write_text("exit 0\n", encoding="utf-8")
+            command = '& "$env:STAKES_CHECKS\\pass.ps1"'
+        else:
+            script = checks / "pass.sh"
+            script.write_text("exit 0\n", encoding="utf-8")
+            command = 'sh "$STAKES_CHECKS/pass.sh"'
+        self.write_contract(run_id, [criterion("checks", ac=["AC-1", "AC-2"], check=command)])
+        self.approve_rubric(run_id)
+        self.approve_plan(run_id)
+        preflight = scoring.preflight_checks(run_id, None)
+        self.assertTrue(preflight["checks"][0]["passed"])
+        locked = rubric.lock(run_id, None)
+        self.assertTrue(locked["rubric_hash"])
+
+        scoring.attempt_done(run_id, None, DOER_RECORD)
+        self.assertTrue(scoring.run_checks(run_id, None)["checks"][0]["passed"])
+        script.write_text(script.read_text(encoding="utf-8") + "\n# changed after lock\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "protected check files changed after locking"):
+            rubric.verify_locked(state.get_run(run_id))
+
     def test_a_check_that_rewrites_source_fails_and_later_checks_see_the_snapshot(self):
         formats = python_command("open('a.txt', 'w').write('formatted')")
         sees_format = python_command("import sys; sys.exit(open('a.txt').read() != 'formatted')")
         run = self.ready_run([criterion("tests", weight=3, check=formats),
                               criterion("acs", ac=["AC-1", "AC-2"], check=sees_format)])
-        scoring.attempt_done(run["id"], None)
+        scoring.attempt_done(run["id"], None, DOER_RECORD)
         result = scoring.run_checks(run["id"], None)
         self.assertEqual([c["passed"] for c in result["checks"]], [False, False])
         self.assertEqual(result["changed_source"], ["tests"])
@@ -1251,11 +1223,13 @@ class AttemptLoopTest(PluginTest):
 
 
 class GuardTest(PluginTest):
-    def decide(self, command=None, session="other", evaluator=False, tool="Bash", cwd=None, parent=None, **args):
+    def decide(self, command=None, session="other", evaluator=False, tool="Bash", cwd=None, parent=None, role=None,
+               **args):
         if command is not None:
             args["command"] = command
         return guard.decide({"session": session, "parent": parent, "tool": tool, "args": args,
-                             "cwd": str(cwd or self.tmp), "evaluator": evaluator})
+                             "cwd": str(cwd or self.tmp), "evaluator": evaluator,
+                             "role": "evaluator" if evaluator else role})
 
     def test_publishing_is_denied_only_while_a_run_is_active(self):
         run = self.new_run(session="s1")
@@ -1313,7 +1287,9 @@ class GuardTest(PluginTest):
         state.update_run(run["id"], lambda r: r.update(pending=1))
         packet = state.run_dir(run["id"]) / "packets" / "attempt-1"
         self.assertIsNone(self.decide(evaluator=True, tool="task", session="e1", parent="s1",
-                                      prompt=f"Use the attempt in {packet} from a disposable worktree copy"))
+                                      prompt=f'Use packet "{packet}". Run in "{run["worktree"]}".'))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="task", session="e1", parent="s1",
+                                         prompt=f'Also read "{packet.parent.parent / "private"}".'))
         self.assertIsNone(self.decide("npm start", session="sub", parent="e1", cwd=self.tmp))
         self.assertIsNotNone(self.decide(session="sub", parent="e1", tool="create", path=str(packet / "verdict.json")))
 
@@ -1362,6 +1338,116 @@ class GuardTest(PluginTest):
         runs.pause(third["id"], "waiting on the user", None)  # a paused run is never evaluated
         self.assertIsNone(evaluator("create", "verdict.json", cwd=packet))
         self.assertIsNotNone(evaluator("create", str(third_verdict)))
+
+    def test_parse_names_the_stakes_role_from_either_payload_shape(self):
+        for payload, role in (({"agentType": "stakes:doer"}, "doer"), ({"agent_type": "reviewer"}, "reviewer"),
+                              ({"agentName": "stakes/evaluator"}, "evaluator"),
+                              ({"agent_type": "general-purpose"}, None), ({}, None)):
+            with self.subTest(payload=payload):
+                self.assertEqual(guard.parse({"toolName": "view", **payload})["role"], role)
+
+    def test_doer_and_reviewer_cannot_read_how_work_is_scored(self):
+        self.new_run(session="s1")
+        scripts = guard.PLUGIN_ROOT / "skills" / "stakes" / "scripts"
+        for role in ("doer", "reviewer"):
+            with self.subTest(role=role):
+                self.assertIsNotNone(self.decide(role=role, tool="view", path=str(scripts / "scoring.py")))
+                self.assertIsNotNone(self.decide(role=role, tool="grep", path=str(guard.PLUGIN_ROOT / "hooks")))
+                self.assertIsNotNone(self.decide(role=role, tool="view",
+                                                 path=str(guard.PLUGIN_ROOT / "agents" / "evaluator.agent.md")))
+                self.assertIsNotNone(self.decide(f'cat "{scripts / "scoring.py"}"', role=role))
+                self.assertIsNotNone(self.decide(f'Get-Content {scripts / "rubric.py"}', role=role))
+                self.assertIsNone(self.decide(role=role, tool="view",
+                                              path=str(guard.PLUGIN_ROOT / "agents" / "doer.agent.md")))
+                self.assertIsNone(self.decide(role=role, tool="view", path=str(self.repo / "a.txt")))
+        # the same reads are ordinary for the main session
+        self.assertIsNone(self.decide(tool="view", path=str(scripts / "scoring.py")))
+
+    def test_doer_and_reviewer_cannot_read_or_change_run_check_files(self):
+        run = self.new_run(session="s1")
+        checks = rubric.checks_dir(run["id"])
+        hidden = checks / "hidden"
+        checks_file = checks / "check.py"
+        hidden_file = hidden / "calibration.json"
+        checks_file.write_text("print('check')\n")
+        hidden.mkdir()
+        hidden_file.write_text("{}\n")
+        for role in ("doer", "reviewer"):
+            with self.subTest(role=role):
+                self.assertIsNotNone(self.decide(role=role, tool="view", path=str(checks_file)))
+                self.assertIsNotNone(self.decide(role=role, tool="view", path=str(hidden_file)))
+                self.assertIsNotNone(self.decide(role=role, tool="grep", path=str(checks.parent)))
+                self.assertIsNotNone(self.decide(role=role, tool="create", path=str(checks_file)))
+                self.assertIsNotNone(self.decide(f'cat "{checks_file}"', role=role))
+                self.assertIsNotNone(self.decide(f'echo changed > "{checks_file}"', role=role))
+
+    def test_doer_runs_bundled_metric_scripts_but_cannot_search_above_the_scoring_code(self):
+        self.new_run(session="s1")
+        scripts = guard.PLUGIN_ROOT / "skills" / "stakes" / "scripts"
+        stakes_skill = guard.PLUGIN_ROOT / "skills" / "stakes"
+        for command in (f'dotnet test --collect:"XPlat Code Coverage"; python "{scripts}\\code_metrics.py" '
+                        "diff-coverage --report c.xml",
+                        f'python -m pytest -q --cov | tail -3; python "{scripts}\\code_metrics.py" '
+                        "diff-coverage --report coverage.xml",
+                        f'grep -n Risks "{stakes_skill}\\reference\\plan.md"'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.decide(command, role="doer"))
+        self.assertIsNotNone(self.decide(f'python "{scripts}\\code_metrics.py" diff-coverage --report c.xml; '
+                                         f'cat "{scripts}\\scoring.py"', role="doer"))
+        for role in ("doer", "reviewer"):
+            with self.subTest(role=role):
+                self.assertIsNotNone(self.decide(f'rg -n QUALITY "{stakes_skill}"', role=role))
+                self.assertIsNotNone(self.decide(f"Get-ChildItem -Recurse {guard.PLUGIN_ROOT}", role=role))
+                self.assertIsNotNone(self.decide(role=role, tool="grep", pattern="QUALITY", path=str(stakes_skill)))
+                self.assertIsNotNone(self.decide(role=role, tool="glob", pattern="**/*.py", cwd=guard.PLUGIN_ROOT))
+                self.assertIsNone(self.decide(role=role, tool="grep", pattern="Risks",
+                                              path=str(stakes_skill / "reference")))
+                self.assertIsNone(self.decide(role=role, tool="grep", pattern="def ", cwd=self.repo))
+
+    def test_doer_runs_only_its_own_stakes_commands_and_launches_only_stakes_agents(self):
+        run = self.new_run(session="s1")
+        cli = f'python "{guard.PLUGIN_ROOT / "skills" / "stakes" / "scripts" / "stakes_run.py"}"'
+        for command in (f"{cli} saved-rubric --work-type code --profile x", f"{cli} show --run {run['id']}",
+                        f"{cli} --session s1 memory-show --run {run['id']}", f"{cli} check-plan --run {run['id']}",
+                        f"python (Join-Path $s 'stakes_run.py') show --run {run['id']}; "
+                        "if (-not $?) { Write-Error 'Could not locate stakes_run.py in expected places' }"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.decide(command, role="doer"))
+        for command in (f"{cli} approve-rubric --run {run['id']}", f"{cli} score --run {run['id']}",
+                        f"python (Join-Path $s 'stakes_run.py') confirm-plan --run {run['id']}"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.decide(command, role="doer"))
+        self.assertIsNone(self.decide(f"{cli} approve-rubric --run {run['id']}"))  # the router may
+        self.assertIsNotNone(self.decide(role="doer", tool="task", agent_type="general-purpose", prompt="help"))
+        self.assertIsNotNone(self.decide(role="doer", tool="task", agent_type="stakes:evaluator", prompt="judge"))
+        self.assertIsNone(self.decide(role="doer", tool="task", agent_type="stakes:reviewer", prompt="review"))
+        self.assertIsNone(self.decide(role="doer", tool="agent", subagent_type="doer", prompt="part of it"))
+
+    def test_router_only_commands_are_real_cli_commands(self):
+        parser_choices = set(next(a for a in stakes_run.build_parser()._actions if a.dest == "cmd").choices)
+        self.assertLessEqual(guard.ROUTER_CLI, parser_choices)
+
+    def test_doer_may_run_its_rubric_checks_even_when_they_reach_into_the_scoring_scripts(self):
+        run = self.new_run(session="s1")
+        scripts = guard.PLUGIN_ROOT / "skills" / "stakes" / "scripts"
+        check = f"python -c \"import sys; sys.path.insert(0, r'{scripts}'); import code_metrics\""
+        state.write_json(rubric.rubric_path(run["id"]), {"criteria": [criterion("metric", "M", check=check)]})
+        self.assertIsNone(self.decide(f". ./env.ps1\n{check}", role="doer"))
+        self.assertIsNotNone(self.decide(f"{check}; cat \"{scripts / 'scoring.py'}\"", role="doer"))
+
+    def test_doer_writes_only_its_worktree_and_private_folder(self):
+        run = self.new_run(session="s1")
+        folder = state.run_dir(run["id"])
+        self.assertIsNone(self.decide(role="doer", tool="create", path=str(folder / "private" / "plan.md")))
+        self.assertIsNone(self.decide(role="doer", tool="edit", path=str(Path(run["worktree"]) / "hello.py")))
+        self.assertIsNotNone(self.decide(role="doer", tool="edit", path=str(folder / "rubric.json")))
+        self.assertIsNotNone(self.decide(role="doer", tool="create", path=str(folder / "brief.md")))
+        self.assertIsNotNone(self.decide(role="doer", tool="edit", path=str(state.registry_path())))
+        self.assertIsNotNone(self.decide(role="doer", tool="edit",
+                                         path=str(guard.PLUGIN_ROOT / "agents" / "doer.agent.md")))
+        self.assertIsNotNone(self.decide(f'Set-Content "{folder / "rubric.json"}" "{{}}"', role="doer"))
+        self.assertIsNone(self.decide(f'Add-Content "{folder / "private" / "journal.md"}" "note"', role="doer"))
+        self.assertIsNone(self.decide(role="reviewer", tool="view", path=str(folder / "private" / "plan.md")))
 
     def test_unbound_run_still_guards_its_checkout_and_the_cli_binds_the_session(self):
         run = self.new_run(session="")

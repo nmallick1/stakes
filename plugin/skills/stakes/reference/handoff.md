@@ -18,7 +18,10 @@ Write these files in `paths.handoff`:
   Distinguish the final decision from the best attempt handed off when they differ. Say what the
   checks cannot establish; do not present them as a guarantee of overall quality. If fired, say so
   plainly at the top. Include relevant host limitations and identify unverified capabilities
-  without asking the user to accept them. For legacy runs, report code and judged scores separately.
+  without asking the user to accept them. State the model requested for the doer and for each
+  independent role, from the journal, and say plainly where an independent role shared the doer's
+  family or exact model because nothing else was offered. List each tampering item with the
+  evaluator's ruling and reason, and any confirmed gaming, plainly: the user decides what to trust.
 - For a PR delivery, `pr-description.md` for one PR or a separate numbered PR description for
   each. Each is ready to paste and explains its scope and purpose, acceptance criteria and
   verification, risks, rollback, dependencies, and what reviewers should look at closely.

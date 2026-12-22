@@ -1,27 +1,53 @@
 # stakes design
 
-## Revised workflow
+## Current workflow (v0.9)
 
-Workflow version 3 creates an intake before selecting a professional or creating a worktree. It
-records the presented brief, rubric, plan, or other question and pauses for a response; a normal reply
-in the same conversation continues the run. The assistant interprets the reply in context, while the
-script verifies that the current material still matches the presented version. A prompt hook reminds the bound
-session of a pending or paused run without treating the message as approval; on hosts without the
-hook, this depends on conversation context. Code cannot verify that a person saw or approved the
-material. A separately reviewed
-rubric is approved before planning; an independent reviewer examines
-the plan before the user approves it. Checks are rehearsed and the delivery worktree created after
-approval. Each run permits an initial attempt and one correction. Automated checks and an
-independent evaluator determine the verdict: only material concrete findings linked to agreed goals
-and accompanied by evidence and impact block retention. Reviewer ratings of subjective criteria are
-advisory and cannot block retention; disputed or subjective findings are shown with the verdict.
-Coding runs add separate specialist reviews of quality, simplicity, robustness, scalability and
-maintainability. The script checks their presence and the verdict's structure, not the
-truth of the reviewer's claims. Profile and task lessons supplement general and repository memory.
-A restart creates a new run at the original base; it does not copy previous work. Saved state from
-version 2 retains its human-assessment scoring; older runs retain their original evaluator scoring.
-Host limitations are disclosed without an acceptance prompt; a required step that cannot be
-performed still pauses the run.
+**Router and fresh subagents.** The main session only routes: it starts each role as a fresh
+subagent, relays between them and the user, runs the Stakes CLI and reports. Roles see the files
+and the user's request, not the earlier conversation, so the work stays grounded and the people who
+write, do and judge it stay apart. The roles are the `rubric-author` (brief and full rubric with
+checks), the `doer` (one accountable professional, always on a performance improvement plan),
+`reviewer`s and the `evaluator`. The doer runs on the session's model; independent roles prefer a
+different model family, chosen by the router from what the launch tool offers. If the host hides
+the current model, the router tries to inherit it and discloses a concrete fallback if inheritance
+cannot launch the doer. Finished subagents are continued by message where the host supports it;
+otherwise a fresh one resumes from the files.
+
+**Two approvals.** The user replies in the chat; there is no approve command.
+
+1. The rubric (`present-rubric`), which shows how the work will be measured. The brief remains an
+   internal contract and is never shown; task criteria carry its acceptance criteria, while the plan
+   carries decisions and defaults. When the general criteria match ones the user approved before,
+   `present-rubric` records the approval itself and the rubric is shown with the plan.
+2. The plan (`present-plan`). The doer looks ahead so the user needn't come back: risks and
+   changes ahead, a table of decisions made for the user with informed defaults, and the commands
+   it will run. Approval also covers running further commands within the work's scope.
+
+The approval fingerprint covers the brief and the criteria but not check commands, so the rubric
+author can fix a check that fails its preflight rehearsal without asking again; the lock
+fingerprint covers everything. A question or a verification waiver pauses the run only when
+something truly needs the user.
+
+**Attempts.** After plan approval the router rehearses the checks, locks the rubric (creating the
+worktree) and tells the doer to implement. Each attempt is snapshotted, checked, reviewed by coding
+specialists where relevant and judged by the evaluator, which also uses the result end to end
+through its own subagents. A run has an initial attempt and one correction.
+
+**Gaming.** Confirmed gaming fails the attempt. The guard keeps the doer, and the reviewers it
+starts, from reading the scoring code, calibration data, per-run check files, hooks and the
+evaluator's instructions; new checks and calibration live in `runs/<id>/checks/`, outside the
+worktree and `private/`, and their content is included in the rubric lock fingerprint. The doer can
+write only its worktree and its run's private folder, may run only read-only Stakes commands and may
+start only Stakes reviewers and doers. `attempt-done` lists tampering in the
+packet (deleted or skipped tests, removed assertions, suppressions, changed test, lint, coverage or
+CI settings) and, for the correction, what changed since the first attempt with its check results.
+The evaluator rules on each item, looks for metric gains that don't improve the work and for text
+addressed to the grader, and writes its own end-to-end scenarios. Scoring refuses a verdict that
+skips an item, and any confirmed gaming blocks retention.
+
+The script verifies structure and fingerprints, not the truth of a reviewer's claims, and code
+cannot verify that a person saw an approval. The guard is text matching, not a sandbox. Earlier
+workflows are not supported.
 
 The v0.1 implementation and original proposal below are historical; they describe the earlier
 three-attempt, mixed-judgment workflow, not the revised behavior.

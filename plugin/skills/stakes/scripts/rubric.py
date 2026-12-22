@@ -4,8 +4,7 @@ A criterion is scored 0-7 (7 best) and declares how it is measured:
     A  code check decides it (exit code 0 = pass)
     B  code checks structured facts in the deliverable
     M  code measures quality: the check prints a number, mapped to 0-7 through the criterion's `points`
-    H  contextual criterion: human assessment in v2, advisory review in v3
-    C/D  legacy evaluator-judged criteria
+    H  contextual criterion code cannot measure: advisory, judged by the independent evaluator
 """
 from __future__ import annotations
 
@@ -16,20 +15,13 @@ from pathlib import Path
 
 import proctree
 import state
-from brief import acceptance_ids, brief_path, digest, verify_plan
+from brief import acceptance_ids, brief_path, check, digest, verify_plan
 
-LEVELS = ("A", "B", "C", "D", "H", "M")
+LEVELS = ("A", "B", "H", "M")
 GATE_LEVELS = ("A", "B")  # pass/fail completeness checks
 CODE_LEVELS = ("A", "B", "M")  # decided by a command, never by judgment
-GATES = ("hard", "instant")
-MIN_CODE_SHARE = {"code": 0.6, "document": 0.4}
 TARGET_METRIC_SHARE = 0.7  # of the quality weight (M + H), the share measured by math
 REPO_SPECIFIC = ("check", "timeout")  # not carried into a saved rubric
-
-
-def code_share(criteria: list[dict]) -> float:
-    total = sum(c["weight"] for c in criteria)
-    return sum(c["weight"] for c in criteria if c["level"] in CODE_LEVELS) / total if total else 0.0
 
 
 def metric_share(criteria: list[dict]) -> float | None:
@@ -77,8 +69,7 @@ def metric_score(points: dict, value: float) -> float:
     raise AssertionError("unreachable")
 
 
-def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None,
-             human_assessment: bool = False) -> list[str]:
+def validate(rubric: dict, ac_ids: list[str] | None = None) -> list[str]:
     errors: list[str] = []
     criteria = rubric.get("criteria")
     if not isinstance(criteria, list) or not criteria:
@@ -101,12 +92,6 @@ def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None,
         level = c.get("level")
         if level not in LEVELS:
             errors.append(f"{where}: level must be one of {', '.join(LEVELS)}")
-        elif human_assessment and level in ("C", "D"):
-            errors.append(f"{where}: use H for contextual review, not an LLM judgment gate")
-        elif not human_assessment and level == "H":
-            errors.append(f"{where}: H requires the human-assessment workflow")
-        elif not human_assessment and level == "M":
-            errors.append(f"{where}: M is not supported in legacy runs")
         if level == "M":
             errors += [f"{where}: {e}" for e in points_errors(c.get("points"))]
         elif "points" in c:
@@ -125,12 +110,10 @@ def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None,
         if timeout is not None and (not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
                                     or timeout <= 0):
             errors.append(f"{where}: timeout must be a positive number of seconds")
-        if level in ("C", "D", "H") and len(str(c.get("reason", "")).strip()) < 20:
-            errors.append(f"{where}: level {level} needs a 'reason' why code cannot measure it")
-        if c.get("gate") is not None and (c["gate"] not in GATES or level not in GATE_LEVELS):
-            errors.append(f"{where}: gate must be 'hard' or 'instant' and only on A/B criteria")
-        if human_assessment and c.get("gate") == "instant":
-            errors.append(f"{where}: instant gates are not supported; allow one correction attempt")
+        if level == "H" and len(str(c.get("reason", "")).strip()) < 20:
+            errors.append(f"{where}: level H needs a 'reason' why code cannot measure it")
+        if c.get("gate") is not None and (c["gate"] != "hard" or level not in GATE_LEVELS):
+            errors.append(f"{where}: gate must be 'hard' and only on A/B criteria")
         acs = c.get("ac") or []
         covered.update(acs)
         if not acs:
@@ -142,11 +125,6 @@ def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None,
                               "accessed date (YYYY-MM-DD); a task criterion lists its 'ac' ids instead")
     if errors:
         return errors
-    minimum = MIN_CODE_SHARE.get(work_type, MIN_CODE_SHARE["document"])
-    share = code_share(criteria)
-    if not human_assessment and share < minimum:
-        errors.append(f"code-measured share is {share:.0%}; {work_type} work needs at least {minimum:.0%} "
-                      "of the weight at level A or B. Redesign criteria to be checkable by code.")
     if ac_ids is not None:
         errors += [f"{ac} is not scored by any criterion" for ac in ac_ids if ac not in covered]
         errors += [f"criteria reference unknown {ac}" for ac in sorted(covered - set(ac_ids))]
@@ -157,8 +135,53 @@ def canonical(rubric: dict) -> str:
     return json.dumps(rubric, sort_keys=True, separators=(",", ":"))
 
 
-def fingerprint(rubric: dict, brief_hash: str) -> str:
-    return hashlib.sha256((canonical(rubric) + brief_hash).encode("utf-8")).hexdigest()
+def checks_dir(run_id: str) -> Path:
+    return state.run_dir(run_id) / "checks"
+
+
+def checks_fingerprint(run_id: str) -> str:
+    root = checks_dir(run_id)
+    if root.is_symlink():
+        raise ValueError("run checks folder must not be a symlink")
+    if not root.exists():
+        return hashlib.sha256(b"").hexdigest()
+    if not root.is_dir():
+        raise ValueError("run checks path must be a directory")
+
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*"), key=lambda item: item.relative_to(root).as_posix()):
+        if path.is_symlink():
+            raise ValueError(f"run check files must not be symlinks: {path.relative_to(root)}")
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            raise ValueError(f"run checks contain a non-file entry: {path.relative_to(root)}")
+        name = path.relative_to(root).as_posix().encode("utf-8")
+        content = path.read_bytes()
+        digest.update(len(name).to_bytes(8, "big"))
+        digest.update(name)
+        digest.update(len(content).to_bytes(8, "big"))
+        digest.update(content)
+    return digest.hexdigest()
+
+
+def fingerprint(rubric: dict, brief_hash: str, checks_hash: str = "") -> str:
+    """Identity of the rubric and its protected check files exactly as locked."""
+    return hashlib.sha256((canonical(rubric) + brief_hash + checks_hash).encode("utf-8")).hexdigest()
+
+
+def approval_fingerprint(rubric: dict, brief_hash: str) -> str:
+    """Identity of what the user approves: the brief and the criteria, but not the check commands.
+
+    Commands are repository plumbing covered by the plan approval, so fixing one that fails its
+    rehearsal does not ask the user to approve the rubric again.
+    """
+    criteria = [{k: v for k, v in c.items() if k not in REPO_SPECIFIC} for c in rubric.get("criteria", [])]
+    return fingerprint({**rubric, "criteria": criteria}, brief_hash)
+
+
+def general_criteria(rubric: dict) -> list[dict]:
+    return [{k: v for k, v in c.items() if k not in REPO_SPECIFIC} for c in rubric["criteria"] if not c.get("ac")]
 
 
 def rubric_path(run_id: str) -> Path:
@@ -172,51 +195,69 @@ def load(run_id: str) -> dict:
         raise ValueError(f"rubric.json is not valid JSON: {exc}") from exc
 
 
-def _approval_data(record: dict) -> tuple[dict, str]:
-    if record.get("workflow_version") != 3:
-        raise ValueError("separate rubric approval applies only to workflow version 3")
+def _approval_data(record: dict) -> tuple[str, str, bool]:
+    """The brief's hash, the approval fingerprint, and whether the user must approve it.
+
+    Approval is skipped only when the rubric's general criteria are exactly the ones the user approved
+    before for this profile and work type; then the brief rides on the plan approval. A rubric
+    without general criteria always needs approval, so dropping them can't happen unseen.
+    """
     if record.get("attempt") or record.get("pending"):
         raise ValueError("attempts have started; the rubric cannot change")
+    if not record.get("profile") or not record.get("work_type"):
+        raise ValueError("choose the professional and work type first")
     text = brief_path(record["id"]).read_text(encoding="utf-8")
-    if not record.get("brief_hash") or digest(text) != record["brief_hash"]:
-        raise ValueError("confirm the current brief before approving the rubric")
+    errors = check(text)
+    if errors:
+        raise ValueError("brief fails its checks:\n- " + "\n- ".join(errors))
     rubric = load(record["id"])
-    errors = validate(rubric, record["work_type"], acceptance_ids(text), human_assessment=True)
+    errors = validate(rubric, acceptance_ids(text))
     if errors:
         raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
-    return rubric, fingerprint(rubric, record["brief_hash"])
+    general = general_criteria(rubric)
+    saved = state.read_json(saved_path(record["work_type"], record.get("profile")), {})
+    brief_hash = digest(text)
+    return brief_hash, approval_fingerprint(rubric, brief_hash), not general or general != saved.get("criteria")
+
+
+def _reset_after_rubric(r: dict) -> None:
+    r["plan_hash"] = r["approved_rubric_hash"] = r["preflight_hash"] = r["rubric_hash"] = None
+    r["commands_approved"] = False
 
 
 def present(run_id: str, session: str | None) -> dict:
+    """Show the rubric with its brief. Already-approved general criteria need no second approval."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
         state.require_presentable(record, "rubric")
-        _, value = _approval_data(record)
+        brief_hash, value, needed = _approval_data(record)
+
         def change(r: dict) -> None:
-            r["rubric_approval_hash"] = r["plan_hash"] = r["approved_rubric_hash"] = None
-            r["preflight_hash"] = r["rubric_hash"] = None
-            state.wait_for_approval(r, "rubric", value)
+            _reset_after_rubric(r)
+            r["rubric_approval_hash"] = None
+            r["brief_hash"] = brief_hash
+            if needed:
+                state.wait_for_approval(r, "rubric", value)
+            else:
+                r["rubric_presented_hash"] = None
+                r["rubric_approval_hash"] = value
+                if r.get("pending_approval") == "rubric":
+                    r["pending_approval"] = None
+                    r["status"], r["reason"] = "in_progress", ""
             state.remember_session(r, session)
-        return state.update_run(run_id, change)
+        return {**state.update_run(run_id, change), "approval_needed": needed}
 
 
 def approve(run_id: str, session: str | None) -> dict:
-    """Record the fingerprint of a rubric approved before planning."""
+    """Record the user's approval of the presented rubric and brief."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
-        rubric, value = _approval_data(record)
-        general = [{k: v for k, v in c.items() if k not in REPO_SPECIFIC}
-                   for c in rubric["criteria"] if not c.get("ac")]
-        saved = state.read_json(saved_path(record["work_type"], record.get("profile")), {})
-        needs_approval = bool(general and general != saved.get("criteria"))
+        brief_hash, value, _ = _approval_data(record)
+
         def change(r: dict) -> None:
-            state.finish_approval(r, "rubric", value,
-                                  required=bool(r.get("intake") and needs_approval))
-            if r.get("rubric_approval_hash") != value:
-                r["plan_hash"] = None
-                r["approved_rubric_hash"] = None
-                r["preflight_hash"] = None
-                r["rubric_hash"] = None
+            state.finish_approval(r, "rubric", value)
+            _reset_after_rubric(r)
+            r["brief_hash"] = brief_hash
             r["rubric_approval_hash"] = value
             state.remember_session(r, session)
         return state.update_run(run_id, change)
@@ -227,14 +268,11 @@ def lock(run_id: str, session: str | None) -> dict:
         record = state.get_run(run_id)
         if record["status"] != "in_progress":
             raise ValueError(f"run is {record['status']}")
-        if not record.get("brief_hash"):
-            raise ValueError("confirm the brief before locking the rubric")
         if record["attempt"] > 0 or record.get("pending"):
             raise ValueError("attempts have started; the rubric stays as locked")
-        rubric = load(run_id)
-        ac_ids = acceptance_ids(brief_path(run_id).read_text(encoding="utf-8"))
         verify_plan(record)
-        errors = validate(rubric, record["work_type"], ac_ids, record.get("workflow_version") in (2, 3))
+        rubric = load(run_id)
+        errors = validate(rubric, acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")))
         if not errors:
             for criterion in rubric["criteria"]:
                 if criterion["level"] not in CODE_LEVELS:
@@ -245,26 +283,25 @@ def lock(run_id: str, session: str | None) -> dict:
                     errors.append(f"criterion {criterion['id']}: {exc}")
         if errors:
             raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
-        if record.get("preflight_hash") != fingerprint(rubric, record["brief_hash"]):
+        if record.get("preflight_hash") != fingerprint(
+                rubric, record["brief_hash"], checks_fingerprint(run_id)):
             raise ValueError("run preflight-checks and review its results before locking this rubric")
-        if record.get("workflow_version") == 3:
-            from runs import ensure_worktree
-            ensure_worktree(record)
+        from runs import ensure_worktree
+        ensure_worktree(record)
 
         def change(r: dict) -> None:
-            r["rubric_hash"] = fingerprint(rubric, r["brief_hash"])
+            r["rubric_hash"] = fingerprint(rubric, r["brief_hash"], checks_fingerprint(run_id))
             state.remember_session(r, session)
         return state.update_run(run_id, change)
 
 
 def verify_locked(record: dict) -> dict:
-    """The rubric as locked; fails if the rubric or the brief changed since."""
+    """The rubric and protected check files as locked; fail if either changed since."""
     verify_plan(record)
     rubric = load(record["id"])
-    if not record.get("rubric_hash") or fingerprint(rubric, record["brief_hash"]) != record["rubric_hash"]:
-        raise ValueError("rubric or brief changed after locking; scores would not be comparable")
-    if digest(brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:
-        raise ValueError("brief.md changed after confirmation")
+    if (not record.get("rubric_hash")
+            or fingerprint(rubric, record["brief_hash"], checks_fingerprint(record["id"])) != record["rubric_hash"]):
+        raise ValueError("rubric, brief or protected check files changed after locking; scores would not be comparable")
     return rubric
 
 
@@ -299,28 +336,25 @@ def builtin(work_type: str, profile: str) -> dict | None:
     return {"work_type": work_type, "profile": data["profile"], "criteria": criteria}
 
 
-def general_errors(rubric: dict, work_type: str, human_assessment: bool = True) -> list[str]:
+def general_errors(rubric: dict) -> list[str]:
     """Validation errors for general criteria kept apart from any repository's check commands."""
-    return [e for e in validate(rubric, work_type, human_assessment=human_assessment)
-            if "code-measured share" not in e and "needs a 'check' command" not in e]
+    return [e for e in validate(rubric) if "needs a 'check' command" not in e]
 
 
 def save_general(run_id: str) -> Path:
-    """Save the run's general (source-cited) criteria as the approved rubric for its work type.
+    """Save the run's general (source-cited) criteria as the approved rubric for its profile and work type.
 
     Check commands belong to one repository's toolchain, so they are not saved; each run writes its
-    own `check` for every A/B criterion before locking.
+    own `check` for every A/B/M criterion before locking.
     """
     record = state.get_run(run_id)
-    if record.get("workflow_version") in (2, 3):
-        verify_locked(record)
-    general = [{k: v for k, v in c.items() if k not in REPO_SPECIFIC}
-               for c in load(run_id)["criteria"] if not c.get("ac")]
+    verify_locked(record)
+    general = general_criteria(load(run_id))
     if not general:
         raise ValueError("the rubric has no general criteria to save")
     rubric = {"work_type": record["work_type"], "profile": record.get("profile"),
               "approved": state.now(), "criteria": general}
-    errors = general_errors(rubric, record["work_type"], record.get("workflow_version") in (2, 3))
+    errors = general_errors(rubric)
     if errors:
         raise ValueError("general criteria fail validation:\n- " + "\n- ".join(errors))
     path = saved_path(record["work_type"], record.get("profile"))

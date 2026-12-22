@@ -1,11 +1,14 @@
 # Step: plan and review
 
-Use the host's plan mode if available. The plan is the human-reviewable contract for how the
-confirmed brief will be delivered. Write it to `paths.plan`.
+The plan is the human-reviewable contract for how the approved brief will be delivered, and the
+user's second and last approval. Write it so they can approve it in one read and never need to come
+back: foresee what the work will run into, decide what an expert can decide, and say so plainly.
+Write it to `paths.plan`.
 
 ## Required sections
 
-Code checks the section headings and the labeled lines below, so keep them exactly.
+Code checks the section headings and the labeled lines below, so keep them exactly, and run
+`STAKES check-plan --run <id>` before replying.
 
 - `## Summary`: what will be delivered and how, in a few lines.
 - `## Scope Changes`, presented right after the summary:
@@ -14,12 +17,26 @@ Code checks the section headings and the labeled lines below, so keep them exact
     code, migrating callers or fixing an adjacent defect, each with its reason.
   - `Not delivered:` anything requested that will not be delivered.
   - Write `None` when a list is empty.
+- `## Risks and Changes Ahead`: what the work is likely to run into and how the plan handles each:
+  code or behavior it will have to change beyond the obvious, dependencies, migrations, data,
+  compatibility, security, rollout, and what could make it fail. Most likely and most damaging
+  first.
+- `## Decisions Made for You`: a table of every choice the user didn't make but the work needs
+  (naming, format, library, structure, defaults, trade-offs), with the option chosen, why, and the
+  main alternative. Choose as an informed expert would for this repository and user: follow the
+  repository's conventions, call out where you'd deviate and why, and prefer the reversible option
+  when evidence is thin. The user scans this table instead of answering questions.
 - `## Evidence and Verification`, with `Current behavior:` and `End-to-end verification:` lines
   (see below).
 - `## Detailed Plan`: the full scope, deliverables, approach, alternatives, trade-offs, reuse, edge
-  cases, risks, checks and AC mapping, plus the delivery units.
+  cases, checks and AC mapping, plus the delivery units.
+- `## Commands`: what you expect to run on the host and why: installs, builds, tests, local
+  servers, deployments to the approved environment, and the rubric's checks. Group them; exact
+  arguments can follow later. The router adds a line that approving the plan also approves running
+  further commands within the scope of this work.
 - `## Independent Review`: reviewers, findings and resolutions, and the system-design assessment or
-  why none was needed.
+  why none was needed. A placeholder such as `Pending` is only for a draft; complete this section
+  before returning the plan to the router.
 
 ## Evidence and Verification
 
@@ -49,13 +66,13 @@ delivery groups, not permission to defer work.
 ## Review team and system-design assessment
 
 Assemble a team of independent `reviewer` subagents, each in a fresh context with one dedicated
-focus, to examine the whole plan including the proposed grouping. You remain accountable. Prefer a
-different model family or version if the host offers one; otherwise disclose the limitation. If
-independent subagents are unavailable, pause rather than reviewing your own plan.
+focus, to examine the whole plan including the proposed grouping. You remain accountable. Start
+each on the model your instructions name, never your own. If independent subagents are
+unavailable, say so in your reply rather than reviewing your own plan.
 
 Give separate reviewers security, architecture, QA, blind spots, an advocate for the user's desired
 outcome, and an adversary challenging assumptions. Adapt these perspectives to the profession and
-task. Have them examine the plan's checks too.
+task. Ask them to look for risks the plan missed and decisions it left open or got wrong.
 
 When the problem affects a system's architecture, integrations, data flows, operational behavior,
 scale or other system-wide trade-offs, ask the architecture reviewer for a system-design assessment.
@@ -70,20 +87,9 @@ re-review material design changes.
 ## Review and feedback limits
 
 1. Make one revision to address the review, record findings and resolutions under Independent
-   Review, and re-review material changes. If findings remain unresolved after that re-review,
-   pause the run and explain why.
-2. Run `STAKES present-plan --run <id>` and follow the skill's **Pending user responses**: summary
-   first, then Scope Changes, the detailed plan and unresolved matters. The same message may ask for
-   permission to run checks.
-3. Incorporate at most three rounds of user feedback, re-reviewing material changes. If feedback is
-   still unresolved, pause with the approval-limit reason. Don't restart the same approval cycle to
-   get around a limit.
-
-## After approval
-
-1. Implement nothing before explicit approval. Record it with `STAKES confirm-plan --run <id>`.
-2. Save supported, reusable lessons from the user's decisions and the review to the appropriate
-   memory scope. It is fine to have none.
-3. With separate permission to run checks (see **Pending user responses**), run and inspect
-   `STAKES preflight-checks --run <id>`, then `STAKES lock-rubric --run <id>`.
-4. Save newly approved general criteria with `STAKES save-rubric --run <id>`.
+   Review, and re-review material changes. Report findings still unresolved after that in your
+   reply; the user sees them with the plan.
+2. Reply to the router; it presents the plan. When it returns with the user's changes, revise,
+   re-review material changes and reply again.
+3. Implement nothing until the router tells you the plan is approved. Once attempts start the plan
+   is fixed; a different approach needs a new run.

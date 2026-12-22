@@ -32,6 +32,7 @@ def _paths(record: dict) -> dict:
             "plan": str(folder / "private" / "plan.md"), "journal": str(folder / "private" / "journal.md"),
             "question": str(folder / "private" / "question.md"),
             "waiver": str(folder / "private" / "waiver.md"),
+            "checks": str(folder / "checks"),
             "rubric": str(folder / "rubric.json"), "handoff": str(folder / "handoff"),
             "worktree": record["worktree"]}
 
@@ -40,25 +41,17 @@ def _show(record: dict) -> dict:
     return {"run": record, "paths": _paths(record), "next": runs.next_step(record)}
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stakes_run")
     p.add_argument("--session", help="session id; defaults to the tool's session environment variable")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    c = sub.add_parser("new", help="start a run; create its worktree after approval")
+    c = sub.add_parser("start", help="start a run; its worktree is created after plan approval")
     c.add_argument("--task-file", required=True, help="file holding the user's raw request")
     c.add_argument("--description", required=True)
     c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
     c.add_argument("--profile", required=True, help="one accountable professional, including relevant specialty")
     c.add_argument("--cwd", default=".")
-    c = sub.add_parser("start", help="start an intake before choosing a professional")
-    c.add_argument("--task-file", required=True, help="file holding the user's raw request")
-    c.add_argument("--description", required=True)
-    c.add_argument("--cwd", default=".")
-    c = sub.add_parser("activate")
-    c.add_argument("--run", required=True)
-    c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
-    c.add_argument("--profile", required=True)
     c = sub.add_parser("check-brief-file")
     c.add_argument("--file", required=True)
 
@@ -66,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--all", action="store_true")
     c.add_argument("--cwd", default=".")
 
-    for name in ("show", "resume", "check-brief", "present-brief", "confirm-brief", "present-rubric", "approve-rubric", "present-plan", "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks", "lock-rubric", "save-rubric",
+    for name in ("show", "resume", "check-brief", "check-plan", "present-rubric", "approve-rubric", "present-plan", "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks", "lock-rubric", "save-rubric",
                  "run-checks", "score"):
         sub.add_parser(name).add_argument("--run", required=True)
     c = sub.add_parser("attempt-done", help="snapshot the next attempt with your end-to-end verification record")
@@ -83,11 +76,6 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("profile-save")
     c.add_argument("--name", required=True)
     c.add_argument("--file", required=True)
-    c = sub.add_parser("assess")
-    c.add_argument("--run", required=True)
-    c.add_argument("--criterion", required=True)
-    c.add_argument("--score", required=True, type=int)
-    c.add_argument("--evidence", required=True)
     c = sub.add_parser("attach-reviews")
     c.add_argument("--run", required=True)
     c.add_argument("--file", required=True)
@@ -96,12 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--reason", required=True)
     c = sub.add_parser("restart")
     c.add_argument("--run", required=True)
-    c = sub.add_parser("accept-gaps")
-    c.add_argument("--run", required=True)
-    c.add_argument("--gap", action="append", required=True)
     c = sub.add_parser("saved-rubric", help="path of the approved general rubric for a work type")
     c.add_argument("--work-type", required=True, choices=runs.WORK_TYPES)
-    c.add_argument("--profile", help="professional profile (omit only for legacy runs)")
+    c.add_argument("--profile", required=True, help="professional profile")
 
     c = sub.add_parser("memory-show")
     c.add_argument("--cwd", default=".")
@@ -113,7 +98,11 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--run", help="file a project lesson under this run's repository, wherever you are")
     c.add_argument("--cwd", default=".")
 
-    args = p.parse_args(argv)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     if sys.version_info < MIN_PYTHON:
         print(f"stakes needs Python {'.'.join(map(str, MIN_PYTHON))}+", file=sys.stderr)
         return 1
@@ -128,14 +117,9 @@ def main(argv: list[str] | None = None) -> int:
 
 def _dispatch(args, session: str | None):
     cmd = args.cmd
-    if cmd == "new":
-        task = Path(args.task_file).read_text(encoding="utf-8")
-        return _show(runs.new_run(task, args.description, args.work_type, args.cwd, session, args.profile))
     if cmd == "start":
         task = Path(args.task_file).read_text(encoding="utf-8")
-        return _show(runs.start(task, args.description, args.cwd, session))
-    if cmd == "activate":
-        return _show(runs.activate(args.run, args.profile, args.work_type, session))
+        return _show(runs.start(task, args.description, args.work_type, args.cwd, session, args.profile))
     if cmd == "list":
         return runs.format_runs(runs.list_runs(args.cwd, args.all), args.all)
     if cmd == "show":
@@ -159,23 +143,24 @@ def _dispatch(args, session: str | None):
         return {"ok": True}
     if cmd == "pause":
         return _show(runs.pause(args.run, args.reason, session))
-    if cmd == "accept-gaps":
-        return _show(runs.accept_gaps(args.run, args.gap, session))
     if cmd == "check-brief":
         errors = brief.check(brief.brief_path(args.run).read_text(encoding="utf-8"))
         if errors:
             raise ValueError("brief fails its checks:\n- " + "\n- ".join(errors))
         return {"ok": True}
-    if cmd == "confirm-brief":
-        return _show(brief.confirm(args.run, session))
-    if cmd == "present-brief":
-        return _show(brief.present(args.run, session))
+    if cmd == "check-plan":
+        errors = brief.plan_errors(brief.plan_path(args.run).read_text(encoding="utf-8"))
+        if errors:
+            raise ValueError("plan fails its checks:\n- " + "\n- ".join(errors))
+        return {"ok": True}
     if cmd == "present-rubric":
-        return {**_show(rubric.present(args.run, session)), **rubric.metric_share_note(rubric.load(args.run)["criteria"])}
+        record = rubric.present(args.run, session)
+        return {**_show(record), "approval_needed": record["approval_needed"],
+                **rubric.metric_share_note(rubric.load(args.run)["criteria"])}
     if cmd == "approve-rubric":
         return _show(rubric.approve(args.run, session))
     if cmd == "present-plan":
-        return _show(brief.present_plan(args.run, session))
+        return {**_show(brief.present_plan(args.run, session)), "commands_note": brief.COMMAND_SCOPE_NOTE}
     if cmd == "confirm-plan":
         return _show(brief.confirm_plan(args.run, session))
     if cmd == "present-question":
@@ -193,7 +178,7 @@ def _dispatch(args, session: str | None):
         return {"saved": str(rubric.save_general(args.run))}
     if cmd == "saved-rubric":
         path = rubric.saved_path(args.work_type, args.profile)
-        shipped = None if path.exists() or args.profile is None else rubric.builtin(args.work_type, args.profile)
+        shipped = None if path.exists() else rubric.builtin(args.work_type, args.profile)
         if shipped:
             shipped.update(rubric.metric_share_note(shipped["criteria"]))
         return {"path": str(path), "exists": path.exists(), "builtin": shipped}
@@ -208,8 +193,6 @@ def _dispatch(args, session: str | None):
         return scoring.run_checks(args.run, session)
     if cmd == "attach-reviews":
         return scoring.attach_reviews(args.run, json.loads(Path(args.file).read_text(encoding="utf-8")), session)
-    if cmd == "assess":
-        return scoring.record_assessment(args.run, args.criterion, args.score, args.evidence, session)
     if cmd == "score":
         return scoring.score(args.run, session)
     if cmd == "memory-show":

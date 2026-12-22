@@ -24,42 +24,42 @@
   <text x="66" y="99" class="subtitle">One accountable professional · reviewed plan · measurable quality · human-controlled delivery</text>
 
   <text x="66" y="155" class="section">1 / Work flow for a new run</text>
-  <text x="66" y="180" class="small">Solid arrows show the intended sequence. Existing legacy runs retain their original rules.</text>
+  <text x="66" y="180" class="small">Solid arrows show the sequence. You approve twice: the rubric, then the plan.</text>
 
   <!-- Intake -->
   <rect x="65" y="205" width="320" height="154" rx="14" class="card"/>
   <circle cx="94" cy="237" r="16" fill="#2563a6"/><text x="94" y="243" class="number">1</text>
-  <text x="122" y="243" class="head">Request + context</text>
+  <text x="122" y="243" class="head">Request + router</text>
   <text x="88" y="275" class="body">Start /stakes in a Git repo.</text>
-  <text x="88" y="299" class="body">Show brief; wait for approval.</text>
-  <text x="88" y="323" class="body">A normal reply continues.</text>
+  <text x="88" y="299" class="body">The router starts fresh agents,</text>
+  <text x="88" y="323" class="body">clear of the chat&#8217;s context.</text>
   <path d="M385 280 H420" class="line"/>
 
   <!-- Plan -->
   <rect x="425" y="205" width="355" height="154" rx="14" class="card"/>
   <circle cx="454" cy="237" r="16" fill="#7047a3"/><text x="454" y="243" class="number">2</text>
-  <text x="482" y="243" class="head">Professional + rubric</text>
-  <text x="448" y="275" class="body">Reuse or create one doer profile.</text>
-  <text x="448" y="299" class="body">Research standards for its rubric.</text>
-  <text x="448" y="323" class="body">Get approval for a new rubric.</text>
+  <text x="482" y="243" class="head">Rubric: approval 1</text>
+  <text x="448" y="275" class="body">A rubric author writes the brief</text>
+  <text x="448" y="299" class="body">and rubric from cited standards.</text>
+  <text x="448" y="323" class="body">You approve them together.</text>
   <path d="M780 280 H815" class="line"/>
 
   <!-- Review -->
   <rect x="820" y="205" width="330" height="154" rx="14" class="card"/>
   <circle cx="849" cy="237" r="16" fill="#7047a3"/><text x="849" y="243" class="number">3</text>
-  <text x="877" y="243" class="head">Plan + review team</text>
-  <text x="843" y="275" class="body">Plan manageable delivery units.</text>
-  <text x="843" y="299" class="body">Independent specialists review.</text>
-  <text x="843" y="323" class="small">One review-findings revision.</text>
+  <text x="877" y="243" class="head">Doer plans</text>
+  <text x="843" y="275" class="body">A fresh doer on a PIP foresees</text>
+  <text x="843" y="299" class="body">risks and picks informed defaults.</text>
+  <text x="843" y="323" class="small">Independent specialists review.</text>
   <path d="M1150 280 H1185" class="line"/>
 
   <!-- Approval -->
   <rect x="1190" y="205" width="345" height="154" rx="14" fill="#edf6ff" stroke="#90bce7" stroke-width="1.5"/>
   <circle cx="1219" cy="237" r="16" fill="#2563a6"/><text x="1219" y="243" class="number">4</text>
-  <text x="1247" y="243" class="head">Human approval</text>
-  <text x="1213" y="275" class="body">Summary first, then detailed plan</text>
-  <text x="1213" y="299" class="body">and unresolved matters.</text>
-  <text x="1213" y="323" class="small">Up to three feedback revisions.</text>
+  <text x="1247" y="243" class="head">Plan: approval 2</text>
+  <text x="1213" y="275" class="body">Decisions made for you, risks</text>
+  <text x="1213" y="299" class="body">and commands, in one read.</text>
+  <text x="1213" y="323" class="small">It covers commands in scope.</text>
 
   <!-- Row transition -->
   <path d="M1362 359 V390 H225 V421" class="line"/>
@@ -68,7 +68,7 @@
   <rect x="65" y="425" width="320" height="164" rx="14" class="card"/>
   <circle cx="94" cy="457" r="16" fill="#2563a6"/><text x="94" y="463" class="number">5</text>
   <text x="122" y="463" class="head">Preflight + lock</text>
-  <text x="88" y="495" class="body">With permission, rehearse checks</text>
+  <text x="88" y="495" class="body">Rehearse the rubric&#8217;s checks</text>
   <text x="88" y="519" class="body">on a temporary base worktree.</text>
   <text x="88" y="543" class="body">Lock rubric; create worktree.</text>
   <text x="88" y="567" class="small">Expected baseline failures may be OK.</text>
@@ -89,8 +89,8 @@
   <circle cx="849" cy="457" r="16" fill="#18856e"/><text x="849" y="463" class="number">7</text>
   <text x="877" y="463" class="head">Gather evidence</text>
   <text x="843" y="495" class="body">Run automated checks on snapshot.</text>
-  <text x="843" y="519" class="body">Independent evaluator reviews</text>
-  <text x="843" y="543" class="body">the snapshot for blind spots.</text>
+  <text x="843" y="519" class="body">Independent evaluator rules on</text>
+  <text x="843" y="543" class="body">tampering and looks for gaming.</text>
   <text x="843" y="567" class="small">Subjective ratings are advisory.</text>
   <path d="M1150 505 H1185" class="line"/>
 
@@ -98,8 +98,8 @@
   <rect x="1190" y="425" width="345" height="164" rx="14" fill="#edf9f4" stroke="#92cfb8" stroke-width="1.5"/>
   <circle cx="1219" cy="457" r="16" fill="#18856e"/><text x="1219" y="463" class="number">8</text>
   <text x="1247" y="463" class="head">Deterministic decision</text>
-  <text x="1213" y="495" class="body">Failed checks or material, proven</text>
-  <text x="1213" y="519" class="body">goal conflicts block retention.</text>
+  <text x="1213" y="495" class="body">Failed checks, proven conflicts</text>
+  <text x="1213" y="519" class="body">or confirmed gaming block it.</text>
   <text x="1213" y="543" class="body">First miss: correct; second: fired.</text>
   <text x="1213" y="567" class="small">Reviewer evidence is not auto-verified.</text>
 
@@ -123,22 +123,22 @@
 
   <!-- Architecture -->
   <text x="66" y="880" class="section">2 / Components and state</text>
-  <text x="66" y="905" class="small">The main session is the doer; agents are separate reviewers or standards authors, not additional owners.</text>
+  <text x="66" y="905" class="small">The main session only routes; the doer, rubric author, reviewers and evaluator are fresh subagents.</text>
   <rect x="65" y="930" width="1470" height="440" rx="18" fill="#fff" stroke="#d3dce8" stroke-width="1.5"/>
 
   <rect x="90" y="958" width="420" height="152" rx="12" fill="#edf6ff" stroke="#b3d2ee"/>
   <text x="112" y="991" class="head">Host + skill</text>
   <text x="112" y="1019" class="body">Copilot CLI / plugin entry: /stakes</text>
-  <text x="112" y="1043" class="body">Main session assumes one profile.</text>
-  <text x="112" y="1067" class="body">Routes, plans, asks and coordinates.</text>
+  <text x="112" y="1043" class="body">Main session routes and relays.</text>
+  <text x="112" y="1067" class="body">Shows you the two approvals.</text>
   <text x="112" y="1091" class="small">Claude Code format is not yet verified.</text>
 
   <rect x="590" y="958" width="420" height="152" rx="12" fill="#f6f0ff" stroke="#d7c6ec"/>
   <text x="612" y="991" class="head">Independent agents</text>
   <text x="612" y="1019" class="body">Team: security, architecture, QA,</text>
   <text x="612" y="1043" class="body">blind spots, advocate and adversary.</text>
-  <text x="612" y="1067" class="body">Standards author + final evaluator.</text>
-  <text x="612" y="1091" class="small">Roles adapt to the task's domain.</text>
+  <text x="612" y="1067" class="body">Rubric author + final evaluator.</text>
+  <text x="612" y="1091" class="small">Doer on a PIP, on your model.</text>
   <path d="M510 1034 H585" class="line"/>
 
   <rect x="1090" y="958" width="420" height="152" rx="12" fill="#fff6e8" stroke="#efd5a8"/>
@@ -146,15 +146,15 @@
   <text x="1112" y="1019" class="body">Guard blocks common publishing.</text>
   <text x="1112" y="1043" class="body">Prompt hook recalls pending responses.</text>
   <text x="1112" y="1067" class="body">Guardrail, not a sandbox.</text>
-  <text x="1112" y="1091" class="small">Also confines the evaluator.</text>
+  <text x="1112" y="1091" class="small">Confines evaluator and doer.</text>
   <path d="M1010 1034 H1085" class="line"/>
 
   <rect x="90" y="1164" width="420" height="176" rx="12" fill="#edf9f4" stroke="#b1dbc8"/>
   <text x="112" y="1197" class="head">Python runner + scorer</text>
   <text x="112" y="1225" class="body">Brief / plan / rubric fingerprints</text>
   <text x="112" y="1249" class="body">Preflight, snapshots, checks and score</text>
-  <text x="112" y="1273" class="body">Classify independent reviewer findings</text>
-  <text x="112" y="1301" class="small">Two attempts for new runs.</text>
+  <text x="112" y="1273" class="body">List tampering for the evaluator</text>
+  <text x="112" y="1301" class="small">Two attempts per run.</text>
   <text x="112" y="1324" class="small">Legacy scoring is preserved.</text>
   <path d="M300 1110 V1159" class="line"/>
 

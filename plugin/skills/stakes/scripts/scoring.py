@@ -1,7 +1,4 @@
-"""Attempt snapshots, automated checks, independent reviews and deterministic verdicts.
-
-Legacy runs preserve the prototype's evaluator-based scoring and thresholds.
-"""
+"""Attempt snapshots, automated checks, independent reviews and deterministic verdicts."""
 from __future__ import annotations
 
 import json
@@ -15,24 +12,22 @@ from pathlib import Path
 import proctree
 import rubric as rubrics
 import state
+import tampering
 from brief import brief_path, verify_plan
 from runs import StakesError, git
 
 SCALE_MAX = 7
-RETAIN_THRESHOLD = 0.75
-METRIC_FLOOR = 0.3
 NIT_SEVERITY = 2
 QUALITY_THRESHOLD = 5  # the weighted M score an attempt needs to be retained
 METRIC_SCORE_FLOOR = 2  # and no single M score may fall below this
-PROOF_SEVERITY = 4  # findings at least this severe must carry proof, else they count as a nit
-JUDGED_PROOF_BELOW = 6  # a level C score below this must carry proof
-GATE_COST = {"hard": 1, "instant": 2}
 CHECK_TIMEOUT_S = 900
 OUTPUT_TAIL = 4000
 VERDICT = "verdict.json"  # written by the evaluator agent only; the guard hook blocks other writers
 DOER_VERIFICATION = "doer-verification.md"  # the doer's own account: claims for the evaluator to check
 VERIFICATION_OUTCOMES = ("passed", "failed", "blocked")
 CODING_REVIEW_ROLES = ("quality", "simplicity", "robustness", "scalability", "maintainability")
+TAMPERING = "tampering.json"  # changes that could pass checks without better work; the evaluator rules on each
+RULINGS = ("justified", "gaming")
 
 
 def packet_dir(run_id: str, attempt: int) -> Path:
@@ -109,10 +104,18 @@ def attempt_done(run_id: str, session: str | None, verification: str | None = No
         state.atomic_write(packet / "files.txt", files + "\n")
         if verification and verification.strip():
             state.atomic_write(packet / DOER_VERIFICATION, verification.strip() + "\n")
+        checks = [c["check"] for c in rubric["criteria"] if isinstance(c.get("check"), str)]
+        state.write_json(packet / TAMPERING, tampering.find(record["worktree"], record["base"], commit, checks))
+        if n > 1:
+            previous = _snapshot(run_id, n - 1)
+            state.atomic_write(packet / "since-previous.patch",
+                               git("diff", "--binary", previous, commit, cwd=record["worktree"]) + "\n")
+            earlier = state.read_json(packet_dir(run_id, n - 1) / "checks.json", [])
+            state.write_json(packet / "previous-checks.json",
+                             [{k: c[k] for k in ("id", "passed", "value", "score") if k in c} for c in earlier])
         state.write_json(packet / "meta.json", {"run": run_id, "attempt": n, "worktree": record["worktree"],
                                                 "tag": tag(record, n), "commit": commit,
                                                 "work_type": record["work_type"],
-                                                "workflow_version": record.get("workflow_version", 1),
                                                 "verification": record.get("verification")})
 
         def change(r: dict) -> None:
@@ -140,13 +143,11 @@ def preflight_checks(run_id: str, session: str | None) -> dict:
     with state.run_operation(run_id):
         record = state.get_run(run_id)
         _require_running(record)
-        if not record.get("brief_hash") or record.get("pending") or record["attempt"]:
-            raise StakesError("preflight requires a confirmed brief and no started attempts")
+        if record.get("pending") or record["attempt"]:
+            raise StakesError("preflight runs before the first attempt")
         verify_plan(record)
         rubric = rubrics.load(run_id)
-        errors = rubrics.validate(rubric, record["work_type"],
-                                  rubrics.acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")),
-                                  record.get("workflow_version") in (2, 3))
+        errors = rubrics.validate(rubric, rubrics.acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")))
         if errors:
             raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
         for criterion in rubric["criteria"]:
@@ -156,6 +157,7 @@ def preflight_checks(run_id: str, session: str | None) -> dict:
                 except ValueError as exc:
                     raise ValueError(f"criterion {criterion['id']}: {exc}") from exc
 
+        checks_hash = rubrics.checks_fingerprint(run_id)
         with tempfile.TemporaryDirectory(prefix="stakes-preflight-") as temp:
             worktree = str(Path(temp) / "worktree")
             packet = Path(temp) / "packet"
@@ -165,8 +167,10 @@ def preflight_checks(run_id: str, session: str | None) -> dict:
                 results = _execute_checks(rubric, worktree, record["base"], _check_env(record, packet))
             finally:
                 git("worktree", "remove", "--force", worktree, cwd=record["repo_path"])
+        if rubrics.checks_fingerprint(run_id) != checks_hash:
+            raise StakesError("a rubric check changed its protected files during preflight")
         def remember_preflight(r: dict) -> None:
-            r["preflight_hash"] = rubrics.fingerprint(rubric, r["brief_hash"])
+            r["preflight_hash"] = rubrics.fingerprint(rubric, r["brief_hash"], checks_hash)
             state.remember_session(r, session)
         state.update_run(run_id, remember_preflight)
         return {"baseline": record["base"], "checks": results}
@@ -185,7 +189,8 @@ def _measured_value(output: str) -> float | None:
 
 
 def _check_env(record: dict, packet: Path) -> dict:
-    return {**os.environ, "STAKES_PACKET": str(packet), "STAKES_RUN": record["id"], "STAKES_BASE": record["base"]}
+    return {**os.environ, "STAKES_PACKET": str(packet), "STAKES_RUN": record["id"], "STAKES_BASE": record["base"],
+            "STAKES_CHECKS": str(rubrics.checks_dir(record["id"]))}
 
 
 def _execute_checks(rubric: dict, worktree: str, commit: str, env: dict) -> list[dict]:
@@ -234,9 +239,10 @@ def run_checks(run_id: str, session: str | None) -> dict:
         worktree = record["worktree"]
         _require_snapshot(record, n, {commit})
         packet = packet_dir(run_id, n)
-        if record.get("workflow_version") == 3 and (packet / VERDICT).exists():
+        if (packet / VERDICT).exists():
             raise StakesError("the evaluator has already reviewed this packet; checks cannot be rerun")
         results = _execute_checks(rubric, worktree, commit, _check_env(record, packet))
+        rubrics.verify_locked(record)
         state.write_json(packet / "checks.json", results)
         state.update_run(run_id, lambda r: state.remember_session(r, session))
         return {"attempt": n, "checks": [{k: r[k] for k in ("id", "passed", "exit", "value", "score") if k in r}
@@ -256,7 +262,7 @@ def attach_reviews(run_id: str, reviews: dict, session: str | None) -> dict:
         record = state.get_run(run_id)
         _require_running(record)
         n = record.get("pending")
-        if record.get("workflow_version") != 3 or record["work_type"] != "code" or not n:
+        if record["work_type"] != "code" or not n:
             raise StakesError("no reviewed coding attempt is waiting for specialist reports")
         rubrics.verify_locked(record)
         _require_snapshot(record, n, {_snapshot(run_id, n)})
@@ -276,12 +282,13 @@ def waiver_path(run_id: str) -> Path:
     return state.run_dir(run_id) / "private" / "waiver.md"
 
 
-def _reported_failure(record: dict) -> bool:
-    """Whether the evaluator already observed the pending attempt failing in use."""
+def reported_verification_outcome(record: dict) -> str | None:
+    """The pending attempt's reported verification outcome, if the evaluator supplied one."""
     n = record.get("pending")
     verdict = state.read_json(packet_dir(record["id"], n) / VERDICT, None) if n else None
     report = verdict.get("verification") if isinstance(verdict, dict) else None
-    return isinstance(report, dict) and report.get("outcome") == "failed"
+    outcome = report.get("outcome") if isinstance(report, dict) else None
+    return outcome if isinstance(outcome, str) else None
 
 
 def present_waiver(run_id: str, user_words: str, session: str | None) -> dict:
@@ -298,7 +305,7 @@ def present_waiver(run_id: str, user_words: str, session: str | None) -> dict:
             raise StakesError("this run's plan does not include end-to-end verification")
         if not user_words.strip():
             raise ValueError("quote the user's own words")
-        if _reported_failure(record):
+        if reported_verification_outcome(record) == "failed":
             raise StakesError("the evaluator found the result failing in use; fix it in the next attempt instead")
         state.atomic_write(waiver_path(run_id), user_words.strip() + "\n")
 
@@ -316,11 +323,11 @@ def waive_verification(run_id: str, session: str | None) -> dict:
         if state.pending_approval(record) != "waiver":
             raise ValueError("present the user's waiver with present-waiver and wait for their reply first")
         words = waiver_path(run_id).read_text(encoding="utf-8")
-        if _reported_failure(record):
+        if reported_verification_outcome(record) == "failed":
             raise StakesError("the evaluator found the result failing in use; fix it in the next attempt instead")
 
         def change(r: dict) -> None:
-            state.finish_approval(r, "waiver", digest(words), required=True)
+            state.finish_approval(r, "waiver", digest(words))
             r["verification"] = {**r["verification"], "waived_by_user": words.strip()}
             state.remember_session(r, session)
         return state.update_run(run_id, change)
@@ -330,8 +337,8 @@ def _verification(record: dict, verdict: dict) -> dict | None:
     """The evaluator's validated end-to-end verification for the attempt, or None when not required.
 
     The evaluator verifies through fresh-context subagents and reports it in its verdict. A blocked
-    verification is not an attempt failure: the environment, access or credentials it needed must
-    be resolved with the user first, like any tool failure. An observed failure counts even after a waiver.
+    verification is not an attempt failure: resolve the blocker and rerun the evaluator.
+    An observed failure counts even after a waiver.
     """
     if not record.get("verification"):
         return None
@@ -349,8 +356,9 @@ def _verification(record: dict, verdict: dict) -> dict | None:
         if not isinstance(report.get(key), str) or not report[key].strip():
             raise ValueError(f"{where}: {key} must describe what was done")
     if report["outcome"] == "blocked":
-        raise StakesError(f"the evaluator could not use the result: {report['summary']} Pause and resolve this with "
-                          "the user, then rerun the evaluator; only the user can waive verification")
+        raise StakesError(f"the evaluator could not use the result: {report['summary']} Resolve the blocker and "
+                          "rerun the evaluator. Pause for the user only if new access or a decision outside "
+                          "the approved plan is needed; only the user can waive verification")
     scenarios = report.get("scenarios")
     if not isinstance(scenarios, list) or not scenarios or not all(
             isinstance(s, dict) and isinstance(s.get("passed"), bool)
@@ -367,32 +375,6 @@ def _int_score(value, where: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= SCALE_MAX:
         raise ValueError(f"{where}: score must be an integer 0-{SCALE_MAX}")
     return value
-
-
-def record_assessment(run_id: str, criterion: str, score_value: int, evidence: str,
-                      session: str | None) -> dict:
-    """Record the user's assessment of an unautomatable criterion for this snapshot."""
-    with state.run_operation(run_id):
-        record = state.get_run(run_id)
-        _require_running(record)
-        n = record.get("pending")
-        if record.get("workflow_version") != 2 or not n:
-            raise StakesError("no new-workflow attempt is waiting for human assessment")
-        rubric = rubrics.verify_locked(record)
-        _require_snapshot(record, n, {_snapshot(run_id, n)})
-        if not (packet_dir(run_id, n) / "checks.json").exists():
-            raise StakesError("run the automated checks before recording assessments")
-        if not any(c["id"] == criterion and c["level"] == "H" for c in rubric["criteria"]):
-            raise ValueError(f"{criterion}: not a human-assessed criterion")
-        _int_score(score_value, criterion)
-        if not evidence.strip():
-            raise ValueError("human assessment needs evidence or a reason")
-        path = packet_dir(run_id, n) / "human-assessments.json"
-        assessments = state.read_json(path, {})
-        assessments[criterion] = {"score": score_value, "evidence": evidence.strip()}
-        state.write_json(path, assessments)
-        state.update_run(run_id, lambda r: state.remember_session(r, session))
-        return {"attempt": n, "criterion": criterion, **assessments[criterion]}
 
 
 def _code_row(c: dict, by_check: dict) -> dict:
@@ -423,45 +405,41 @@ def _quality(rows: list[dict]) -> dict:
             "quality_ok": score >= QUALITY_THRESHOLD and not low}
 
 
-def evaluate_measured(rubric: dict, checks: list[dict], assessments: dict) -> dict:
-    """Score only automated checks and explicit human assessments, never model judgment."""
-    by_check = {c["id"]: c for c in checks}
-    rows, missing = [], []
-    for c in rubric["criteria"]:
-        if c["level"] in rubrics.CODE_LEVELS:
-            rows.append(_code_row(c, by_check))
-            continue
-        if c["level"] == "H":
-            assessment = assessments.get(c["id"])
-            if assessment is None:
-                value, source = None, "unassessed"
-                missing.append(c["id"])
-            else:
-                value = _int_score(assessment.get("score"), c["id"])
-                if not str(assessment.get("evidence", "")).strip():
-                    raise ValueError(f"{c['id']}: human assessment needs evidence")
-                source = "human"
-        else:
-            raise ValueError(f"{c['id']}: LLM-judged criteria are not supported for new runs")
-        rows.append({"id": c["id"], "level": c["level"], "weight": c["weight"],
-                     "score": value, "source": source})
-    failed_checks = [r for r in rows if r.get("failed")]
-    if missing and not failed_checks:
-        raise ValueError("human assessment required before scoring: " + ", ".join(missing))
-    weight = sum(r["weight"] for r in rows)
-    overall = sum(r["weight"] * (r["score"] or 0) for r in rows) / weight / SCALE_MAX
-    code = [r for r in rows if r["source"] in ("code", "metric")]
-    code_score = (sum(r["weight"] * r["score"] for r in code) / sum(r["weight"] for r in code)
-                  if code else None)
-    return {"criteria": rows, "findings": [], "blocking_findings": len(failed_checks),
-            "notes": [], "overall": round(overall, 4), "reward": round(overall, 4),
-            "gate": 0, "code_score": None if code_score is None else round(code_score, 2),
-            "judged_score": None, "human_assessments": assessments, "unassessed": missing,
-            "retained": not missing and not failed_checks and all(r["score"] >= 6 for r in rows)}
+def _gaming(verdict: dict, items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The evaluator's ruling on every tampering item, and the attempt's confirmed gaming.
+
+    Gaming is work aimed at the score instead of the goal: weakening tests or checks, tuning to a
+    metric's formula without improving what it measures, or text addressed to the evaluator.
+    """
+    rulings = verdict.get("tampering")
+    ids = {item["id"] for item in items}
+    if not isinstance(rulings, list) or not all(isinstance(r, dict) for r in rulings):
+        raise ValueError(f"evaluator verdict needs a tampering array ruling on every item in {TAMPERING}")
+    ruled = {r.get("id") for r in rulings}
+    if len(rulings) != len(ids) or ruled != ids:
+        raise ValueError(f"evaluator verdict must rule on every {TAMPERING} item exactly once: "
+                         + ", ".join(sorted(ids)) if ids else f"{TAMPERING} is empty; tampering must be []")
+    for r in rulings:
+        if r.get("ruling") not in RULINGS or not isinstance(r.get("reason"), str) or not r["reason"].strip():
+            raise ValueError(f"tampering {r.get('id')}: ruling must be justified or gaming, with a reason")
+    gaming = verdict.get("gaming")
+    if not isinstance(gaming, list) or not all(
+            isinstance(g, dict) and all(isinstance(g.get(k), str) and g[k].strip() for k in ("text", "evidence"))
+            for g in gaming):
+        raise ValueError("evaluator verdict needs a gaming array; each entry has text and evidence ([] when none)")
+    confirmed = [{"text": f"{item['kind']}: {item.get('file', '')}".strip(": "), "evidence": r["reason"],
+                  "tampering": item["id"]}
+                 for r in rulings if r["ruling"] == "gaming"
+                 for item in items if item["id"] == r["id"]]
+    return rulings, confirmed + gaming
 
 
-def evaluate_reviewed(rubric: dict, checks: list[dict], verdict: dict, brief_text: str) -> dict:
-    """Combine check results with material, evidence-backed findings from the independent reviewer."""
+def evaluate_reviewed(rubric: dict, checks: list[dict], verdict: dict, brief_text: str,
+                      items: list[dict] | None = None) -> dict:
+    """Combine check results with material, evidence-backed findings from the independent reviewer.
+
+    Confirmed gaming fails the attempt whatever its scores: the work was aimed at the grader.
+    """
     if not isinstance(verdict.get("summary"), str) or not verdict["summary"].strip():
         raise ValueError("reviewer verdict needs a summary")
     reviewed = verdict.get("reviewed_criteria")
@@ -486,13 +464,9 @@ def evaluate_reviewed(rubric: dict, checks: list[dict], verdict: dict, brief_tex
         if c["level"] in rubrics.CODE_LEVELS:
             rows.append(_code_row(c, by_check))
             continue
-        if c["level"] == "H":
-            value, source = None, "unmeasured"
-            unmeasured.append(c["id"])
-        else:
-            raise ValueError(f"{c['id']}: unsupported criterion in reviewed workflow")
+        unmeasured.append(c["id"])
         rows.append({"id": c["id"], "level": c["level"], "weight": c["weight"],
-                     "score": value, "source": source})
+                     "score": None, "source": "unmeasured"})
     valid_goals = set(rubrics.acceptance_ids(brief_text)) | {c["id"] for c in rubric["criteria"]}
     findings = verdict.get("findings")
     if not isinstance(findings, list):
@@ -523,74 +497,25 @@ def evaluate_reviewed(rubric: dict, checks: list[dict], verdict: dict, brief_tex
     reward = round((overall if overall is not None else 0.0)
                    - sum(f["counted_severity"] / SCALE_MAX for f in blocked), 4)
     quality = _quality(rows)
+    rulings, gaming = _gaming(verdict, items or [])
     return {"criteria": rows, "findings": classified, "blocking_findings": len(blocked),
-            "notes": [], "overall": overall, "reward": reward,
-            "gate": 0, "code_score": None if code_score is None else round(code_score, 2),
-            "judged_score": None, "advisory_scores": advisory, "unassessed": unmeasured,
+            "overall": overall, "reward": reward,
+            "code_score": None if code_score is None else round(code_score, 2),
+            "advisory_scores": advisory, "unassessed": unmeasured,
             **{k: v for k, v in quality.items() if k != "quality_ok"},
             "metric_share": rubrics.metric_share_note(rubric["criteria"])["metric_share"],
-            "retained": not failed and not blocked and quality["quality_ok"]}
-
-
-def evaluate(rubric: dict, checks: list[dict], verdict: dict) -> dict:
-    """Pure scoring: combine code check results with the evaluator's judged scores and findings."""
-    by_check = {c["id"]: c for c in checks}
-    judged = verdict.get("scores") or {}
-    notes, rows, gate = [], [], 0
-    for c in rubric["criteria"]:
-        if c["level"] in rubrics.CODE_LEVELS:
-            result = by_check.get(c["id"])
-            if result is None:
-                raise ValueError(f"no check result for {c['id']}; run run-checks")
-            score, source = (SCALE_MAX if result["passed"] else 0), "code"
-            if not result["passed"] and c.get("gate"):
-                gate = max(gate, GATE_COST[c["gate"]])
-            if c["id"] in judged:
-                notes.append(f"{c['id']}: judged score ignored; code decides A/B criteria")
-        else:
-            entry = judged.get(c["id"])
-            if entry is None:
-                score, source = 0, "unreviewed"
-                notes.append(f"{c['id']}: not reviewed, scored 0")
-            else:
-                score, source = _int_score(entry.get("score"), c["id"]), "judge"
-                if c["level"] == "C" and score < JUDGED_PROOF_BELOW and not str(entry.get("proof", "")).strip():
-                    raise ValueError(f"{c['id']} is level C: a score below {JUDGED_PROOF_BELOW} needs 'proof'")
-        rows.append({"id": c["id"], "level": c["level"], "weight": c["weight"], "score": score, "source": source})
-
-    findings = []
-    for f in verdict.get("findings") or []:
-        severity = _int_score(f.get("severity"), "finding severity")
-        counted = severity if severity < PROOF_SEVERITY or str(f.get("proof", "")).strip() else NIT_SEVERITY
-        findings.append({**f, "counted_severity": counted})
-    blocking = [f for f in findings if f["counted_severity"] > NIT_SEVERITY]
-
-    def mean(subset: list[dict]) -> float | None:
-        total = sum(r["weight"] for r in subset)
-        return sum(r["weight"] * r["score"] for r in subset) / total / SCALE_MAX if total else None
-
-    overall = mean(rows)
-    floor = min(r["score"] for r in rows) / SCALE_MAX
-    reward = min(overall - RETAIN_THRESHOLD, floor - METRIC_FLOOR) - gate
-    code = mean([r for r in rows if r["level"] in rubrics.CODE_LEVELS])
-    judge = mean([r for r in rows if r["level"] not in rubrics.CODE_LEVELS])
-    return {
-        "criteria": rows, "findings": findings, "blocking_findings": len(blocking), "notes": notes,
-        "overall": round(overall, 4), "reward": round(reward, 4), "gate": gate,
-        "code_score": None if code is None else round(code * SCALE_MAX, 2),
-        "judged_score": None if judge is None else round(judge * SCALE_MAX, 2),
-        "retained": gate == 0 and reward >= 0 and not blocking,
-    }
+            "tampering": rulings, "gaming": gaming,
+            "retained": not failed and not blocked and quality["quality_ok"] and not gaming}
 
 
 def rank(result: dict) -> list:
-    """Order attempts: retained first, then reward, then less open blocking severity.
+    """Order attempts: retained first, then honest over gamed, then reward, then less open blocking severity.
 
     The last key keeps a genuine fix when rewards tie (for example an all-code rubric that every
     attempt passes while the evaluator's serious findings differ).
     """
     severity = sum(f["counted_severity"] for f in result["findings"] if f["counted_severity"] > NIT_SEVERITY)
-    return [int(result["retained"]), result["reward"], -severity]
+    return [int(result["retained"]), int(not result.get("gaming")), result["reward"], -severity]
 
 
 def score(run_id: str, session: str | None) -> dict:
@@ -602,43 +527,31 @@ def score(run_id: str, session: str | None) -> dict:
         if not n:
             raise StakesError("no attempt is waiting for a verdict")
         rubric = rubrics.verify_locked(record)
-        verdict = {}
-        if record.get("workflow_version") != 2:
-            verdict_file = packet_dir(run_id, n) / VERDICT
-            if not verdict_file.exists():
-                raise StakesError(f"the evaluator has not written {verdict_file}")
-            try:
-                verdict = json.loads(verdict_file.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"{verdict_file} is not valid JSON: {exc}") from exc
-            if not isinstance(verdict, dict):
-                raise ValueError("the evaluator verdict must be a JSON object")
-            if isinstance(verdict.get("attempt"), bool) or verdict.get("attempt") != n:
-                raise ValueError(f"verdict is for attempt {verdict.get('attempt')}, expected {n}")
-        checks = state.read_json(packet_dir(run_id, n) / "checks.json", None)
-        if checks is None and any(c["level"] in rubrics.CODE_LEVELS for c in rubric["criteria"]):
+        packet = packet_dir(run_id, n)
+        verdict_file = packet / VERDICT
+        if not verdict_file.exists():
+            raise StakesError(f"the evaluator has not written {verdict_file}")
+        try:
+            verdict = json.loads(verdict_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{verdict_file} is not valid JSON: {exc}") from exc
+        if not isinstance(verdict, dict):
+            raise ValueError("the evaluator verdict must be a JSON object")
+        if isinstance(verdict.get("attempt"), bool) or verdict.get("attempt") != n:
+            raise ValueError(f"verdict is for attempt {verdict.get('attempt')}, expected {n}")
+        checks = state.read_json(packet / "checks.json", None)
+        if checks is None:
             raise StakesError("checks have not run for this attempt; run run-checks")
-        if record.get("workflow_version") == 2:
-            if checks is None:
-                raise StakesError("checks have not run for this attempt; run run-checks")
-            assessments = state.read_json(packet_dir(run_id, n) / "human-assessments.json", {})
-            result = evaluate_measured(rubric, checks, assessments)
-        elif record.get("workflow_version") == 3:
-            if checks is None:
-                raise StakesError("checks have not run for this attempt; run run-checks")
-            if record["work_type"] == "code":
-                reviews = state.read_json(packet_dir(run_id, n) / "peer-reviews.json", None)
-                if not _valid_reviews(reviews):
-                    raise StakesError("independent specialist reports are missing; run attach-reviews")
-            result = evaluate_reviewed(rubric, checks, verdict, brief_path(run_id).read_text(encoding="utf-8"))
-            report = _verification(record, verdict)
-            if report is not None:
-                result["verification"] = {k: report[k] for k in ("outcome", "environment", "summary")}
-                result["retained"] = result["retained"] and report["outcome"] == "passed"
-            elif record.get("verification"):
-                result["verification"] = {"waived_by_user": record["verification"]["waived_by_user"]}
-        else:
-            result = evaluate(rubric, checks or [], verdict)
+        if record["work_type"] == "code" and not _valid_reviews(state.read_json(packet / "peer-reviews.json", None)):
+            raise StakesError("independent specialist reports are missing; run attach-reviews")
+        result = evaluate_reviewed(rubric, checks, verdict, brief_path(run_id).read_text(encoding="utf-8"),
+                                   state.read_json(packet / TAMPERING, []))
+        report = _verification(record, verdict)
+        if report is not None:
+            result["verification"] = {k: report[k] for k in ("outcome", "environment", "summary")}
+            result["retained"] = result["retained"] and report["outcome"] == "passed"
+        elif record.get("verification"):
+            result["verification"] = {"waived_by_user": record["verification"]["waived_by_user"]}
 
         best, best_rank = record.get("best_attempt"), record.get("best_rank")
         if best is None or rank(result) >= best_rank:  # a tie goes to the newer, cumulative attempt
@@ -646,9 +559,7 @@ def score(run_id: str, session: str | None) -> dict:
         # A rerun after a crash between the reset and the registry update finds the best tag checked out.
         allowed = {_snapshot(run_id, n)} | ({_snapshot(run_id, best)} if best != n else set())
         _require_snapshot(record, n, allowed)
-        if result["gate"] >= GATE_COST["instant"]:
-            decision = "fired"
-        elif result["retained"]:
+        if result["retained"]:
             decision = "retained"
         elif n < record["max_attempts"]:
             decision = "continue"

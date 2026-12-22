@@ -33,9 +33,14 @@ EXCUSE = re.compile(r"(?:none|n/?a|tbd|todo|not\s+(?:feasible|possible|applicabl
 
 
 def labelled(lines: list[str], label: str) -> str | None:
-    """The text after `label` on the first line that starts with it (a list marker is allowed)."""
+    """The text after `label` on the first line that starts with it.
+
+    A list marker and Markdown emphasis around the label (`**Label:**`, `**Label**:`) are allowed.
+    """
+    emphasis = r"(?:\*\*|__|\*|_)?"
+    name = re.escape(label.rstrip(":"))
     for line in lines:
-        m = re.match(rf"\s*(?:[-*]\s+)?{re.escape(label)}\s*(\S.*?)\s*$", line, re.I)
+        m = re.match(rf"\s*(?:[-*+]\s+)?{emphasis}{name}{emphasis}\s*:\s*{emphasis}\s*(\S.*?)\s*$", line, re.I)
         if m:
             return m.group(1)
     return None
@@ -129,8 +134,9 @@ def check(text: str) -> list[str]:
         errors.append("no requirements: every ask in the raw input must be listed as R-n")
 
     for line in parts.get("open questions", []):
-        if "(blocking)" in line.lower() and "answer:" not in line.lower():
-            errors.append(f"unanswered blocking question: {line.strip()}")
+        lower = line.lower()
+        if "(blocking)" in lower and "answer:" not in lower and "default:" not in lower:
+            errors.append(f"blocking question without an 'Answer:' or a proposed 'Default:': {line.strip()}")
     return errors
 
 
@@ -142,138 +148,111 @@ def brief_path(run_id: str) -> Path:
     return state.run_dir(run_id) / "brief.md"
 
 
-def present(run_id: str, session: str | None) -> dict:
-    """Record which version of a brief is being presented for confirmation."""
-    with state.run_operation(run_id):
-        record = state.get_run(run_id)
-        state.require_presentable(record, "brief")
-        if record["attempt"] or record.get("pending"):
-            raise ValueError("attempts have started; a changed brief needs a new run")
-        text = brief_path(run_id).read_text(encoding="utf-8")
-        errors = check(text)
-        if errors:
-            raise ValueError("brief fails its checks:\n- " + "\n- ".join(errors))
-        value = digest(text)
-        def change(r: dict) -> None:
-            r["brief_hash"] = None
-            state.wait_for_approval(r, "brief", value)
-            state.remember_session(r, session)
-        return state.update_run(run_id, change)
-
-
-def confirm(run_id: str, session: str | None) -> dict:
-    """Record the human-confirmed brief. Changing it later invalidates the rubric lock."""
-    with state.run_operation(run_id):
-        text = brief_path(run_id).read_text(encoding="utf-8")
-        errors = check(text)
-        if errors:
-            raise ValueError("brief fails its checks:\n- " + "\n- ".join(errors))
-
-        def change(r: dict) -> None:
-            new = digest(text)
-            state.finish_approval(r, "brief", new, required=bool(r.get("intake")))
-            if r.get("brief_hash") != new and (r["attempt"] > 0 or r.get("pending")):
-                raise ValueError("attempts have started; a changed brief needs a new run")
-            if r.get("brief_hash") != new:
-                r["rubric_hash"] = None
-                r["plan_hash"] = None
-                r["approved_rubric_hash"] = None
-                r["rubric_approval_hash"] = None
-            r["brief_hash"] = new
-            state.remember_session(r, session)
-        return state.update_run(run_id, change)
-
-
 def plan_path(run_id: str) -> Path:
     return state.run_dir(run_id) / "private" / "plan.md"
+
+
+
+
+PLAN_SECTIONS = ("Summary", "Risks and Changes Ahead", "Decisions Made for You", "Detailed Plan", "Commands",
+                 "Independent Review")
+COMMAND_SCOPE_NOTE = ("More commands may be needed as the work proceeds. Approving this plan also approves "
+                      "running commands within the scope of this work. Stakes still never pushes, merges or "
+                      "opens a pull request.")
+
+
+def plan_errors(text: str) -> list[str]:
+    """What the plan is missing before it can be shown for approval."""
+    parts = sections(text)
+    errors = [f"plan needs a nonempty ## {name} section" for name in PLAN_SECTIONS
+              if not any(line.strip() for line in parts.get(name.lower(), []))]
+    review = " ".join(line.strip() for line in parts.get("independent review", []) if line.strip())
+    review = re.sub(r"^[-*+]\s+", "", review).strip("*_` ")
+    if re.fullmatch(r"(?:pending(?: (?:independent )?review)?|tbd|todo|not yet reviewed)[.!]?", review, re.I):
+        errors.append("complete ## Independent Review before presenting the plan")
+    scope = parts.get("scope changes", [])
+    missing = [label for label in SCOPE_LABELS if labelled(scope, label) is None]
+    if missing:
+        errors.append("plan needs a ## Scope Changes section listing "
+                      + " and ".join(f"'{label}'" for label in missing) + " (write 'None' when empty)")
+    return errors + _evidence_errors(parts)
+
+
+def _approved_brief(record: dict) -> str:
+    """The brief's text, which must be the one shown with the approved rubric."""
+    text = brief_path(record["id"]).read_text(encoding="utf-8")
+    if not record.get("brief_hash"):
+        raise ValueError("present the rubric and brief first")
+    if digest(text) != record["brief_hash"]:
+        raise ValueError("the brief changed after the rubric was approved; present the rubric and brief again")
+    return text
 
 
 def _plan_data(record: dict) -> tuple[str, str]:
     import rubric as rubrics
     run_id = record["id"]
-    if not record.get("brief_hash") or digest(brief_path(run_id).read_text(encoding="utf-8")) != record["brief_hash"]:
-        raise ValueError("confirm the current brief before approving the plan")
-    if (not record.get("pending") and not record["attempt"]
-            and (record.get("workflow_version") != 3 or Path(record["worktree"]).exists())):
+    _approved_brief(record)
+    rubric = rubrics.load(run_id)
+    approved = rubrics.approval_fingerprint(rubric, record["brief_hash"])
+    if record.get("rubric_approval_hash") != approved:
+        raise ValueError("get the current rubric approved before presenting the plan")
+    if not record.get("pending") and not record["attempt"] and Path(record["worktree"]).exists():
         if (git("rev-parse", "HEAD", cwd=record["worktree"]) != record["base"]
                 or git("status", "--porcelain", cwd=record["worktree"])):
             raise ValueError("the worktree changed before plan approval; approve the plan before implementation")
     text = plan_path(run_id).read_text(encoding="utf-8")
-    parts = sections(text)
-    for heading in ("summary", "detailed plan", "independent review"):
-        if not any(line.strip() for line in parts.get(heading, [])):
-            raise ValueError(f"plan needs a nonempty ## {heading.title()} section")
-    if not record.get("pending") and not record["attempt"]:
-        scope = parts.get("scope changes", [])
-        missing = [label for label in SCOPE_LABELS if labelled(scope, label) is None]
-        if missing:
-            raise ValueError("plan needs a ## Scope Changes section listing "
-                             + " and ".join(f"'{label}'" for label in missing) + " (write 'None' when empty)")
-        if record.get("workflow_version") == 3:
-            errors = _evidence_errors(parts)
-            if errors:
-                raise ValueError("\n".join(errors))
-    rubric = rubrics.load(run_id)
-    errors = rubrics.validate(rubric, record["work_type"], acceptance_ids(brief_path(run_id).read_text(encoding="utf-8")),
-                              human_assessment=True)
+    errors = plan_errors(text)
     if errors:
-        raise ValueError("rubric fails validation:\n- " + "\n- ".join(errors))
-    rubric_hash = rubrics.fingerprint(rubric, record["brief_hash"])
-    if record.get("workflow_version") == 3 and record.get("rubric_approval_hash") != rubric_hash:
-        raise ValueError("approve the current rubric before approving the plan")
-    return digest(text), rubric_hash
+        raise ValueError("\n".join(errors))
+    return digest(text), approved
 
 
 def plan_presentation_fingerprint(record: dict) -> str:
     import rubric as rubrics
-    return digest(plan_path(record["id"]).read_text(encoding="utf-8")) + ":" + rubrics.fingerprint(
+    return digest(plan_path(record["id"]).read_text(encoding="utf-8")) + ":" + rubrics.approval_fingerprint(
         rubrics.load(record["id"]), record["brief_hash"])
 
 
 def present_plan(run_id: str, session: str | None) -> dict:
+    """Record which plan is shown for approval; its reply also covers running commands in scope."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
         state.require_presentable(record, "plan")
         if record.get("pending") or record["attempt"]:
             raise ValueError("attempts have started; a changed approach requires a new run")
-        new, rubric_hash = _plan_data(record)
+        new, approved = _plan_data(record)
+
         def change(r: dict) -> None:
             r["plan_hash"] = r["approved_rubric_hash"] = None
             r["rubric_hash"] = r["preflight_hash"] = None
-            state.wait_for_approval(r, "plan", new + ":" + rubric_hash)
+            state.wait_for_approval(r, "plan", new + ":" + approved)
             state.remember_session(r, session)
         return state.update_run(run_id, change)
 
 
 def confirm_plan(run_id: str, session: str | None) -> dict:
-    """Freeze the independently reviewed plan after the human has approved it."""
+    """Freeze the independently reviewed plan, with its permission to run commands, after the user approves it."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
-        new, rubric_hash = _plan_data(record)
-        if (record.get("pending") or record["attempt"]) and (
-                record.get("plan_hash") != new or record.get("approved_rubric_hash") != rubric_hash):
+        if record.get("pending") or record["attempt"]:
             raise ValueError("attempts have started; a changed approach requires a new run")
+        new, approved = _plan_data(record)
+
         def change(r: dict) -> None:
-            state.finish_approval(r, "plan", new + ":" + rubric_hash,
-                                  required=bool(r.get("intake") and not r.get("attempt") and not r.get("pending")))
-            if r.get("plan_hash") != new or r.get("approved_rubric_hash") != rubric_hash:
-                r["rubric_hash"] = None
-                r["preflight_hash"] = None
+            state.finish_approval(r, "plan", new + ":" + approved)
             r["plan_hash"] = new
-            r["approved_rubric_hash"] = rubric_hash
-            if r.get("workflow_version") == 3 and not r.get("attempt") and not r.get("pending"):
-                r["verification"] = plan_verification(plan_path(run_id).read_text(encoding="utf-8"))
+            r["approved_rubric_hash"] = approved
+            r["commands_approved"] = True
+            r["verification"] = plan_verification(plan_path(run_id).read_text(encoding="utf-8"))
             state.remember_session(r, session)
         return state.update_run(run_id, change)
 
 
 def verify_plan(record: dict) -> None:
-    if record.get("workflow_version") not in (2, 3):
-        return
+    """Fail unless the brief, rubric criteria and plan are exactly as the user approved them."""
     import rubric as rubrics
-    if not record.get("brief_hash") or digest(brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:
-        raise ValueError("confirmed brief changed; reconfirm it before work")
+    _approved_brief(record)
     if not record.get("plan_hash") or digest(plan_path(record["id"]).read_text(encoding="utf-8")) != record["plan_hash"]:
-        raise ValueError("plan is not approved or changed after approval; reconfirm it before work")
-    if record.get("approved_rubric_hash") != rubrics.fingerprint(rubrics.load(record["id"]), record["brief_hash"]):
-        raise ValueError("rubric changed after approval; reconfirm the plan before work")
+        raise ValueError("the plan is not approved or changed after approval; present it again")
+    if record.get("approved_rubric_hash") != rubrics.approval_fingerprint(rubrics.load(record["id"]), record["brief_hash"]):
+        raise ValueError("the rubric's criteria changed after approval; present the rubric again")

@@ -1,11 +1,11 @@
-# Step: lock the rubric
+# Step: write the rubric
 
 The rubric decides the verdict. It has **general criteria** for the work type (cited industry
 standards, reused across runs) and **task criteria** (one or more per acceptance criterion).
 Pass/fail checks (A/B) score 0 or 7, metric checks (M) score 0-7 from a measured number, and H
-criteria receive advisory reviewer ratings in workflow version 3.
-`STAKES lock-rubric` validates it and locks its fingerprint with the
-brief; any later change to either makes scoring fail.
+criteria receive advisory ratings from the independent evaluator. After the plan is approved,
+`STAKES lock-rubric` validates it and locks its fingerprint with the brief; any later change to
+either makes scoring fail.
 
 ## 1. General criteria
 
@@ -19,23 +19,25 @@ a UX research rubric for an attorney merely because both deliver documents.
   repository: write a `check` for this repository's toolchain for every A/B/M criterion.
 - **Not saved, but `builtin` is present:** Stakes ships general criteria for this profile. Copy
   them unchanged as for a saved rubric, writing a `check` for every A/B/M criterion. Have a
-  `reviewer` confirm they fit this task, then show them to the user with their sources and ask for
-  approval before planning (first time only). After the rubric locks, run
-  `STAKES save-rubric --run <id>` so later runs reuse them. For the shipped Blog writer rubric,
+  `reviewer` confirm they fit this task. The user approves them the first time; Stakes saves them
+  after the rubric locks so later runs reuse them. For the shipped Blog writer rubric,
   write each check as `python "<skill folder>/scripts/blog_check.py" <post> --check <criterion id>`
   (A) or `--metric <criterion id>` (M). Shipped code metrics name their `code_metrics.py` command in
   the title; see section 4.
-- **Neither:** ask the `standards-author` agent to draft them for the selected profile, then a `reviewer` to check source
-  validity, coverage and the measurement levels. Show the user the criteria with their sources and
-  ask for approval before planning (first time only). After the rubric locks, run `STAKES save-rubric --run <id>`
-  so later runs reuse them.
+- **Neither:** research and draft them for the selected profile from current, authoritative
+  sources (standards bodies, widely used engineering guides, the project's own conventions), then
+  have a `reviewer` check source validity, coverage and the measurement levels. The user approves
+  them the first time.
+
+Each general criterion cites `sources` with title, https URL and the date you fetched it. Cover
+quality, completeness and the profession's responsibilities, including risks and blind spots
+suited to the task; don't import software criteria into unrelated work.
 
 For coding work, add any dimensions from [coding-profile.md](coding-profile.md) that the saved or
-shipped criteria miss, and obtain approval rather than silently weakening an existing rubric.
+shipped criteria miss. Changing saved criteria asks the user to approve them again, so add rather
+than silently weaken.
 
-If current sources cannot be fetched and cited, stop and request an explicit fallback using
-the skill's **Pending user responses** instructions.
-Never invent authority.
+If current sources cannot be fetched and cited, say so in your reply. Never invent authority.
 
 ## 2. Task criteria
 
@@ -73,23 +75,27 @@ rerun rather than on a model's opinion.
   Use H when a criterion cannot be objectively measured and explain why in `reason` (20+
   characters). H ratings do not determine retention; the evaluator may identify a material,
   evidence-backed conflict.
-- Omit `gate` in new runs: every failed check already blocks retention and gets one correction
-  attempt. `gate` only affects legacy runs.
-- Checks run in the worktree with the user's separate permission, on the host, not in a sandbox. They must not
+- Omit `gate`: every failed check already blocks retention and gets one correction attempt.
+- Checks run in the worktree on the host, not in a sandbox; the user's plan approval covers
+  running them. They must not
   change tracked files or publish: a check that changes tracked files (for example a formatter not in
   its check-only mode) fails, because it did not check the attempt as committed. The worktree is
   reset after every check. They receive `STAKES_PACKET` (the attempt's packet folder),
-  `STAKES_RUN` and `STAKES_BASE` (the commit the run started from). Use Windows PowerShell on Windows and `sh` on
+  `STAKES_RUN`, `STAKES_BASE` (the commit the run started from), and `STAKES_CHECKS` (the
+  protected per-run check files). Use Windows PowerShell on Windows and `sh` on
   POSIX. Write every check for that shell; Stakes parses each command with the selected shell before
   locking the rubric, without executing it. Prefer the project's own test and lint commands. A check
   may run for up to 900 seconds unless the criterion sets `timeout`.
-- You may not weaken a check after locking. The independent plan reviewer examines the checks,
-  including whether the doer can weaken them or whether they actually measure the criterion.
-- Where meaningful checks do not exist, design and implement the required check scripts with the
-  work. Specify them in the rubric and plan, get independent review, and test them against known-good
-  and known-bad examples. If a check depends on a script not yet present at the original base,
-  disclose the expected preflight failure and verify the script after it is created; do not treat
-  a missing script as a passing check.
+- Nobody may weaken a check after locking, and the doer never edits one. Reviewers examine the
+  checks, including whether the doer could pass them without doing the work.
+- Where meaningful checks do not exist, write new check scripts and calibration data under
+  `paths.checks`, never in the worktree or `private/`. Reference files through `STAKES_CHECKS` in
+  each check command. Keep hidden scenarios in `paths.checks/hidden`; the doer and reviewers cannot
+  read or change these protected files. Their contents are fingerprinted at preflight and lock, and
+  any later change stops scoring. Specify the checks in the rubric and plan, get independent review,
+  and test them against known-good and known-bad examples. If a check depends on a script not yet
+  present at the original base, disclose the expected preflight failure and verify the script after
+  it is created; do not treat a missing script as a passing check.
 
 ## 4. Writing metric (M) checks
 
@@ -116,9 +122,9 @@ worktree with `STAKES_BASE`:
 
 Use the project's own tools for anything else measurable: benchmark latency against a baseline
 recorded in preflight, bundle size, query counts. A number is only worth scoring if improving it
-improves the deliverable. Doing so by gaming it (deleting tests to raise coverage, splitting a
-function only to lower its complexity, suppressing a warning instead of fixing it) is a defect: the
-evaluator reports it as a concrete finding, which blocks retention.
+improves the deliverable. Gaming it (deleting tests to raise coverage, splitting a function only to
+lower its complexity, suppressing a warning instead of fixing it) fails the attempt: Stakes lists
+such changes for the evaluator, which rules on each.
 
 ## 5. File: `rubric.json`
 
@@ -156,27 +162,16 @@ evaluator reports it as a concrete finding, which blocks retention.
 }
 ```
 
-## 6. Approve, then preflight and lock
+## 6. Approval, preflight and lock
 
-Before planning, obtain approval for new or materially changed general criteria. An unchanged,
-previously approved general rubric keeps its approval and needs none again; task criteria follow
-the confirmed brief. Run `STAKES present-rubric --run <id>` and follow the skill's **Pending user
-responses**. Incorporate at most three rounds of feedback; if still unresolved, pause with the
-approval-limit reason rather than guessing. Then run `STAKES approve-rubric --run <id>` to record
-this run's fingerprint, after the user's approval or directly when none is needed.
+You don't present anything. The router runs `STAKES present-rubric`, which records the user's
+approval itself when the general criteria match ones they approved before, and otherwise shows the
+rubric for their reply. The brief remains an internal contract; expose its requirements through
+task criteria in the rubric, not by showing `brief.md`. Changes come back to you; revise and re-review.
 
-After the plan is approved and the user has separately permitted running the checks, run
-`STAKES preflight-checks --run <id>`; it runs the checks on a disposable worktree at the original
-base and reports output without scoring. An expected failing test is not a broken check; inspect
-failures for missing commands, dependencies, invalid arguments, timeouts, or other infrastructure
-errors. Correct those and repeat preflight as needed. A check for a new file or behavior may only
-become meaningful after implementation; do not weaken the acceptance bar to make the baseline pass.
-
-Then `STAKES lock-rubric --run <id>` and fix every error it reports.
-
-## Legacy runs
-
-Workflow version 2 requires user assessment for H. Runs before version 2 retain their existing rubric rules: C and D are evaluated by
-the independent evaluator, A/B require at least 60% of code-rubric weight or 40% for documents,
-and instant gates are permitted. For these runs, omit `--profile` when looking up an old saved
-rubric. Do not mix new H criteria into a legacy run.
+After the plan is approved the router runs `STAKES preflight-checks`, which rehearses the checks
+on a disposable worktree at the original base and reports output without scoring. An expected
+failing test is not a broken check. A missing command, dependency, invalid argument or timeout
+is: when the router sends one back, fix the `check` or `timeout` only. Criteria, weights, anchors
+and points are what the user approved and can't change. A check for a new file or behavior may
+only become meaningful after implementation; don't weaken the bar to make the baseline pass.

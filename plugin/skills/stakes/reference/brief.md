@@ -1,8 +1,9 @@
 # Step: restate the requirement as a brief
 
 The user's request is often a stream of thought. Before any plan or rubric, turn it into
-`brief.md` in the run folder. The confirmed brief, not the raw request, is the contract: it seeds
-the rubric's task criteria, the plan, and the scoring packet. `raw.md` keeps the original.
+`brief.md` in the run folder. The brief is an internal contract: it seeds the rubric's task criteria,
+the plan and the scoring packet. `raw.md` keeps the original. The user sees the rubric and plan, not
+the brief; make sure its requirements and acceptance criteria are represented in those artifacts.
 
 ## Rules
 
@@ -17,11 +18,12 @@ the rubric's task criteria, the plan, and the scoring packet. `raw.md` keeps the
 - **Claims in the request are leads, not facts.** Numbers, causes and outcomes the user states
   ("cut it in half", "this caused the outage") get confirmed against real data. Ask what else
   changed at the same time that could explain them.
-- **Ask for what only the user can give.** If an acceptance criterion depends on the user's input
-  (a takeaway, a number, an approver, a sample), make it an open question; don't assume it.
-- **Conflicts and impossibilities are the user's call.** Write them as `(blocking)` open questions
-  with the options and trade-offs. Say what the deliverable is under each option and keep every
-  acceptance criterion true for each. Non-blocking unknowns become assumptions.
+- **Decide what you can; propose what only the user can give.** If an acceptance criterion
+  depends on the user's input (a takeaway, a number, an approver, a sample), or the request has a
+  conflict or impossibility, write a `(blocking)` open question with the options, their trade-offs
+  and a `Default:` you recommend and why. Keep every acceptance criterion true under the default.
+  The user's approval accepts it; they change what they disagree with. Non-blocking unknowns become
+  assumptions.
 
 ## Format
 
@@ -60,23 +62,17 @@ The section names and line forms below are checked by `STAKES check-brief`.
 - <non-blocking unknowns and the choice made>
 
 ## Open questions
-- (blocking) <question, with options and trade-offs>  Answer: <filled in after the user answers>
+- (blocking) <question, with options and trade-offs>  Default: <recommended option and why>
 - <non-blocking question>
 ```
 
 ## Then
 
-1. Read `STAKES memory-show --run <id>` for lessons that apply, then write the draft to
-   `paths.brief` and run `STAKES check-brief --run <id>`. Fix structural errors.
+1. Write the draft to `paths.brief` and run `STAKES check-brief --run <id>`. Fix every error.
 2. Have a `reviewer` with the role "blind spots" compare `paths.raw` with the brief: anything
-   dropped, anything weakened, anything a senior practitioner would add.
-3. Resolve blocking questions through the skill's **Pending user responses**, since the brief
-   cannot pass its checks while any is unanswered, and rerun the check.
-4. Run `STAKES present-brief --run <id>` and show the complete brief. Then list the proposed
-   `(added)` items under "Beyond the request" by ID, each with a one-line reason; the brief above
-   already has their full text. Speak only to what has been decided: no profile is chosen yet, and
-   tool limitations belong in the handoff unless they change what the user decides now. Wait for
-   a normal reply before choosing a profile, rubric or plan.
-5. Read the reply in context. Only after clear approval, run `STAKES confirm-brief --run <id>`; on
-   requested changes, present the revised brief and wait again. Once attempts start the brief is
-   fixed, so scores stay comparable; a changed requirement needs a new run.
+   dropped, anything weakened, anything a senior practitioner would add. Revise once.
+3. Don't ask the user anything. The router shows the rubric and plan, not this file. For a blocking
+   question, record the recommended choice as `Default:`; the router carries the choice into the
+   plan's decisions for the user. When an answer replaces a default, write it as `Answer:` on that line.
+   Once attempts start the brief is fixed so scores stay comparable; a changed requirement needs a
+   new run.

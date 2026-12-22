@@ -1,73 +1,64 @@
 # Step: attempts and evaluation
 
-New runs have at most two attempts: implementation and one correction. The approved plan and
-rubric are fixed. Implement only after user approval, in the run's worktree, and preserve the
-entire agreed scope. If fixing a finding requires a different approach, use the skill's
-**Pending user responses** instructions to ask the user;
-start a new run for an approved changed plan rather than silently changing the contract.
+A run has at most two attempts: the implementation and one correction. The approved brief, rubric
+and plan are fixed.
 
-1. Follow the approved plan and complete the whole scope before the run is scored.
-   - Implement in the planned work units, with clear file or section boundaries and logically
-     grouped local commits where practical. Track each unit's deliverables, commit ranges and any
-     correction commits. Units may share the run's branch.
+## The doer
+
+1. Work only in the run's worktree and complete the whole approved scope.
+   - Implement in the planned units, with clear file or section boundaries and logically grouped
+     local commits where practical. Track each unit's deliverables, commit ranges and any
+     correction commits.
+   - The plan approval covers running commands within the scope of this work; don't stop to ask.
+     Never push, merge or open a pull request.
+   - Run the rubric's checks yourself in the worktree as often as helps; they are how the work will
+     be measured, and nothing about them is secret except how Stakes scores them.
    - Verify the work, then use it end to end as the plan's `End-to-end verification:` line says:
      for code, run or deploy it and use the feature as an end user, beyond the project's tests. You
-     may hand parts of this to fresh-context subagents. Follow the deployment and security rules in
-     [coding-profile.md](coding-profile.md).
-   - Write your record of where it ran, the steps you took, what happened and the resources you
-     created, then snapshot it with `STAKES attempt-done --run <id> --verification <file>`.
-   - Only the user can waive end-to-end verification. If they ask to skip it, run
-     `STAKES present-waiver --run <id> --user-words "<their own words>"`, show them the waiver and
-     wait under **Pending user responses**. Record it with `STAKES waive-verification --run <id>`
-     only after they confirm. Never waive it yourself, and never waive a failure the evaluator
-     observed: fix it in the next attempt.
-   - If the work needs a change outside the approved plan, ask the user first when it is material.
-     Otherwise make it only when the agreed scope requires it, and record it with its reason for the
-     handoff, so no expansion is silent.
-2. With the user's permission to run checks on the host, run `STAKES run-checks --run <id>`.
-   Checks operate on the snapshot and reset the worktree after each check.
-3. For coding work, launch independent fresh-context `reviewer` subagents to evaluate quality,
-   simplicity, robustness, scalability and long-term maintainability of the submitted snapshot,
-   one dedicated reviewer per perspective. Give each the packet and snapshot paths, not private
-   planning notes. Collect their complete verbatim reports into a temporary JSON file with exactly
-   the keys `quality`, `simplicity`, `robustness`, `scalability`, `maintainability`, each with a
-   nonempty string value. Run `STAKES attach-reviews --run <id> --file <file>` and remove the
-   temporary file. If independent subagents are unavailable, pause instead of fabricating reports.
-   The runner validates report presence, not their independence or truth.
-4. Regardless of check results, start a fresh-context `evaluator` agent with only
-   "Evaluate the stakes packet at `<packet path>`". Prefer a different model family or version if
-   available; record when it is not. It writes the packet's `verdict.json`; do not write or alter it
-   yourself. Unless the user waived end-to-end verification, the evaluator also uses the result
-   through its own fresh-context subagents, in the run's worktree without changing it and only in the environment the
-   user approved, and records what they observed in the verdict. If that verification is
-   `blocked`, scoring pauses: resolve what it needs with the user (environment, access, credentials,
-   or nested subagents being allowed), then run the evaluator again, or present the user's waiver if
-   they choose to skip it. If review is unavailable or incomplete, pause rather than inventing a verdict.
-5. Run `STAKES score --run <id>`. Retention requires all checks to pass, a passed end-to-end
-   verification unless the user waived it, and no material concrete
-   finding with evidence, a direct link to an agreed criterion, and an explanation of impact.
-   Subjective, disputed, minor, or insufficiently supported findings do not block, but are shown
-   with the final verdict. H ratings are advisory and do not decide retention. The script validates finding structure and
-   applies the rule; it cannot establish that the reviewer's evidence or judgment is true.
-   `score` reports a reward that only ranks attempts; it is not a quality score.
-6. On `continue`, fix the blocking defects identified by checks or the evaluator without changing the
-   approved approach. Repeat snapshot, checks, evaluation, and scoring once. On `retained` or
-   `fired`, follow [handoff.md](handoff.md). A fired run hands back its best attempt.
+     may hand parts of this to fresh-context Stakes `doer` helpers. Follow the deployment and
+     security rules in [coding-profile.md](coding-profile.md).
+   - If the work needs a change outside the approved plan, make it only when the agreed scope
+     requires it, and record it with its reason in the journal for the handoff, so no expansion is
+     silent. If it changes the approach materially, stop and return a question instead.
+2. Write your record of where it ran, the steps you took, what happened and the resources you
+   created to `private/verification.md` in the run folder, and reply to the router.
+3. On a correction, fix the causes of the failed checks and blocking findings without changing the
+   approved approach, update the record and reply again.
+
+## The router
+
+For each attempt the doer reports done:
+
+1. `STAKES attempt-done --run <id> --verification <run folder>/private/verification.md`. It commits
+   and tags the attempt and builds the evaluator's packet, including `tampering.json`.
+2. `STAKES run-checks --run <id>`. Checks run on the snapshot; the worktree is reset after each.
+3. For coding work, start independent fresh-context `reviewer` subagents for quality, simplicity,
+   robustness, scalability and long-term maintainability, one per perspective, on models chosen as
+   the skill's **Models for subagents** says. Give each the packet and worktree paths, not the plan
+   or journal. Put their complete verbatim reports in a temporary JSON file with exactly the keys
+   `quality`, `simplicity`, `robustness`, `scalability`, `maintainability`, run
+   `STAKES attach-reviews --run <id> --file <file>` and delete the file.
+4. Whatever the checks showed, start a fresh-context `evaluator` with only
+   "Evaluate the stakes packet at `<packet path>`. The doer ran on `<doer model>`. Start your
+   subagents on `<evaluator model>`." on the model you chose for it. It writes the packet's
+   `verdict.json`; never write or alter it. Unless the user waived end-to-end verification, the
+   evaluator uses the result through its own subagents, in the worktree without changing it and
+   only in the environment the user approved. If verification is `blocked`, don't score. Retry
+   fixable launch or command errors within the approved plan. Pause for the user only when new
+   access or a decision outside that plan is needed; then run the evaluator again.
+5. `STAKES score --run <id>`. An attempt is retained only when every check passes, the quality
+   score clears its bar, end-to-end verification passed (unless waived), no material concrete
+   finding blocks, and the evaluator confirmed no gaming. Subjective, disputed and minor findings
+   don't block but go to the user with the verdict.
+6. On `continue`, give the doer the failed checks and the blocking findings and gaming with their
+   evidence, then repeat these steps once. On `retained` or `fired`, hand off. A fired run hands
+   back its best attempt.
+
+Only the user can waive end-to-end verification. If they ask to skip it, run
+`STAKES present-waiver --run <id> --user-words "<their own words>"`, show the waiver and wait for
+their reply; record it with `STAKES waive-verification --run <id>` only after they confirm. Never
+waive it on anyone's behalf, and never waive a failure the evaluator observed: that is fixed in the
+next attempt.
 
 Tool, network and platform failures are not attempts. Pause with the reason and resume after the
 failure is resolved.
-
-## Earlier runs
-
-Workflow version 2 retains its original human-assessment workflow: after checks pass, ask the
-user to assess each H criterion against its anchors using **Pending user responses**, then record
-their own score and evidence using
-`STAKES assess --run <id> --criterion <id> --score <0-7> --evidence "<reason>"`. Never invent an
-assessment. Score after all assessments or after a check fails. Retention requires every check
-to pass and each H score to be at least 6.
-
-Runs created before workflow version 2 retain their recorded attempt limit and original rubric.
-For each pending attempt run its checks, start the `evaluator` agent with only "Evaluate the stakes
-packet at `<packet path>`", then score its verdict. Follow the legacy result's `continue`,
-`retained`, or `fired` decision. The evaluator's judged scores and findings remain part of those
-existing runs; do not silently convert them to the new scoring rules.
