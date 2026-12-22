@@ -1,9 +1,12 @@
-"""Deterministic checks for a Markdown blog post, used by the shipped "Blog writer" rubric.
+"""Deterministic checks and metrics for a Markdown blog post, used by the shipped "Blog writer" rubric.
 
 Usage:
     python blog_check.py <post.md> [--check NAME ...] [--min-minutes 5] [--max-minutes 8] [--wpm 238]
+    python blog_check.py <post.md> --metric NAME
 
-Checks (all run unless --check selects some):
+Checks (all run unless --check selects some). The shipped rubric gates only on reading-time and
+visuals, the writer's explicit requirements. The others are a writer's lint: their fixed limits
+flag most published human posts too, so treat a finding as a prompt to reread, not a rule.
     reading-time     prose words fit the target reading time
     ai-punctuation   no em dashes, en dashes only in numeric ranges, few emoji, no decorative
                      characters, sentence-case headings, bold used sparingly
@@ -13,12 +16,28 @@ Checks (all run unless --check selects some):
     sentence-rhythm  sentence length averages in range, varies, and has no very long sentence
 
 Prints a JSON report. Exit code 0 when every selected check passes, 1 when any fails, 2 on usage
-errors. These checks catch surface tells only; whether a post reads as human, holds one idea and
-tells the truth is left to independent review.
+errors.
+
+Metrics (--metric NAME; prints counts, then the value alone on the last line; exit 1 under 300
+prose words or 10 sentences):
+    human-likeness       % of human-typical style (100 minus it is AI-typical), the weighted share of
+                         the three signals below, each mapped between human and LLM calibration values
+    ai-pattern-density   AI-tell phrases and marker words, em dashes beyond 4 per 1,000 words,
+                         decorative symbols, emoji beyond 2 or in headings, all per 1,000 words
+    sentence-variation   standard deviation of sentence length divided by its mean
+    nominalization-rate  -tion, -sion, -ment, -ness or -ity words per 1,000 prose words, each word
+                         counted at most 3 times
+    readability          Flesch reading ease
+Calibrated on 22 human blog posts from before 2022 (12 for tuning, 10 held out) and 18 LLM posts on
+the same topics: the median human post scored 97% human-typical and the median LLM post 60%, and
+20 of 22 human posts clear the shipped rubric's quality bar against 7 of 18 LLM posts. An LLM told
+to write short and conversational cleared the bar in 10 of 10 posts, so an independent judge panel remains
+part of the rubric. These measure style, not authorship; never use them to accuse a writer.
 """
 from __future__ import annotations
 
 import argparse
+import collections
 import json
 import math
 import re
@@ -61,6 +80,31 @@ MIN_SENTENCE_STDEV = 4.0
 MAX_SENTENCE_WORDS = 35
 
 CHECKS = ("reading-time", "ai-punctuation", "ai-phrases", "text-walls", "visuals", "sentence-rhythm")
+METRICS = ("human-likeness", "ai-pattern-density", "sentence-variation", "nominalization-rate", "readability")
+MIN_METRIC_WORDS = 300  # below this the rates are too noisy to score
+MIN_METRIC_SENTENCES = 10
+# human-likeness combines these signals: (weight, ((value, human-typical share 0-1), ...) sorted by value).
+# Anchors sit between the human and LLM distributions in calibration (see the module docstring).
+HUMAN_SIGNALS = {
+    "ai-pattern-density": (3, ((3.0, 1.0), (5.0, 4 / 7), (8.0, 0.0))),
+    "sentence-variation": (2, ((0.38, 0.0), (0.48, 4 / 7), (0.55, 1.0))),
+    "nominalization-rate": (1, ((15.0, 1.0), (20.0, 4 / 7), (30.0, 0.0))),
+}
+
+# Words LLMs overuse far beyond human rates, beyond those already in AI_PHRASES. Reinhart et al. 2025
+# (https://arxiv.org/abs/2410.16107): GPT-4o used camaraderie 162x, amidst 100x, palpable 95x the human
+# rate; Liang et al. 2024 (https://arxiv.org/abs/2403.07183): "commendable" rose 9.8x in peer reviews.
+MARKER_WORDS = re.compile(r"\b(?:camaraderie|amidst|palpable|commendable)\b", re.IGNORECASE)
+# A proxy, not the paper's tagger (Reinhart et al. 2025: GPT-4o used nominalizations 2.1x as often as
+# human writers). Longest sentence and paragraph are not metrics: in calibration on pre-2022 human posts
+# and LLM posts on the same topics, human writers had the longer ones, and a comma-plus-"-ing"
+# participial-clause proxy flagged human writers about as often as LLMs.
+NOMINALIZATION = re.compile(r"\b[a-z]{3,}(?:tion|sion|ment|ness|ity)s?\b", re.IGNORECASE)
+NOMINALIZATION_CAP = 3  # each distinct word counts at most this often, so a topic noun ("question") can't dominate
+# Em dashes count only beyond the rate human writers use: about 3 per 1,000 words in an exploratory
+# sample (https://ericfreeburg.com/last-fingerprint/), and one 2022 human post in calibration used 7.8.
+EM_DASH_ALLOWANCE_PER_1000 = 4
+VOWEL_GROUP = re.compile(r"[aeiouy]+")
 
 EM_DASH = "\u2014"
 EN_DASH = "\u2013"
@@ -121,6 +165,9 @@ AI_PHRASES = [
      r"\b(?:game[- ]chang(?:er|ers|ing)|revolutionary|unparalleled|cutting-edge"
      r"|unlock the (?:full )?(?:power|potential)|harness the power)\b", "product-owner"),
 ]
+CASE_SENSITIVE = {"sentence-initial Additionally", "foster"}  # "Foster" is also a surname
+COMPILED_PHRASES = [(label, re.compile(pattern, 0 if label in CASE_SENSITIVE else re.IGNORECASE), source)
+                    for label, pattern, source in AI_PHRASES]
 HEDGES = re.compile(r"\b(?:perhaps|possibly|arguably|potentially|presumably|seemingly|somewhat"
                     r"|to some extent|in some ways|it seems|it could be argued|generally speaking)\b",
                     re.IGNORECASE)
@@ -335,11 +382,9 @@ def check_ai_punctuation(post: Post, settings: dict) -> tuple[str, list[dict]]:
 
 def check_ai_phrases(post: Post, settings: dict) -> tuple[str, list[dict]]:
     findings, hedges, triads = [], [], []
-    compiled = [(label, re.compile(pattern, 0 if label == "sentence-initial Additionally" else re.IGNORECASE),
-                 source) for label, pattern, source in AI_PHRASES]
     for block in post.blocks:
         text = block.text
-        for label, pattern, source in compiled:
+        for label, pattern, source in COMPILED_PHRASES:
             for match in pattern.finditer(text):
                 findings.append(finding(block.line_at(match.start()),
                                         f"{label}: {match.group(0)!r} (source: {source})"))
@@ -410,6 +455,74 @@ def check_sentence_rhythm(post: Post, settings: dict) -> tuple[str, list[dict]]:
             f"longest {max(lengths)}"), findings
 
 
+def syllables(word: str) -> int:
+    """Vowel-group estimate of English syllables, dropping a silent final e."""
+    word = word.lower()
+    count = len(VOWEL_GROUP.findall(word))
+    if word.endswith("e") and not word.endswith(("le", "ee", "ye")) and count > 1:
+        count -= 1
+    return max(1, count)
+
+
+def interpolate(anchors: tuple[tuple[float, float], ...], value: float) -> float:
+    """Piecewise-linear share 0-1 at `value` through (value, share) anchors sorted by value; clamped."""
+    if value <= anchors[0][0]:
+        return anchors[0][1]
+    for (x0, y0), (x1, y1) in zip(anchors, anchors[1:]):
+        if value <= x1:
+            return y0 + (y1 - y0) * (value - x0) / (x1 - x0)
+    return anchors[-1][1]
+
+
+def human_likeness(values: dict) -> dict | None:
+    """Share of human-typical style signals, 0-100, with each signal's share; None when too short."""
+    parts = {}
+    for name, (weight, anchors) in HUMAN_SIGNALS.items():
+        if values[name] is None:
+            return None
+        parts[name] = round(100 * interpolate(anchors, values[name]), 1)
+    total = sum(weight for weight, _ in HUMAN_SIGNALS.values())
+    human = round(sum(HUMAN_SIGNALS[n][0] * share for n, share in parts.items()) / total, 1)
+    return {"human_percent": human, "ai_percent": round(100 - human, 1), "signals": parts}
+
+
+def measure(post: Post) -> dict:
+    """Every metric's value with the counts behind it; a metric is None when the post is too short to score."""
+    prose = [b for b in post.prose if b.kind != "item"]
+    found = [s for block in prose for _, s in sentences(block)]
+    lengths = [len(WORD.findall(s)) for s in found]
+    words = [w for block in post.prose for w in WORD.findall(block.text)]
+    text = "\n".join(block.text for block in post.blocks)
+    emoji = [block for block in post.blocks for char in block.text if is_emoji(char) and char not in DECORATIVE]
+    counts = {
+        "ai_phrases": sum(len(p.findall(text)) for _, p, _ in COMPILED_PHRASES),
+        "marker_words": len(MARKER_WORDS.findall(text)),
+        "em_dashes": len(re.findall(EM_DASH + r"|(?<=\s)--(?=\s)", text)),
+        "decorative_symbols": sum(1 for char in text if char in DECORATIVE),
+        # beyond the post's allowance, plus every emoji in a heading
+        "excess_emoji": max(0, len(emoji) - MAX_EMOJIS) + sum(1 for block in emoji if block.kind == "heading"),
+        "nominalizations": sum(min(n, NOMINALIZATION_CAP) for n in collections.Counter(
+            w.lower() for w in NOMINALIZATION.findall(text)).values()),
+    }
+    enough = len(words) >= MIN_METRIC_WORDS and len(lengths) >= MIN_METRIC_SENTENCES
+    per_1000 = (lambda n: round(n * 1000 / len(words), 2)) if enough else (lambda n: None)
+    mean = statistics.mean(lengths) if lengths else 0
+    excess_dashes = (max(0.0, counts["em_dashes"] - EM_DASH_ALLOWANCE_PER_1000 * len(words) / 1000)
+                     if words else 0.0)
+    values = {
+        "ai-pattern-density": per_1000(counts["ai_phrases"] + counts["marker_words"] + excess_dashes
+                                       + counts["decorative_symbols"] + counts["excess_emoji"]),
+        "sentence-variation": round(statistics.pstdev(lengths) / mean, 3) if enough and mean else None,
+        "nominalization-rate": per_1000(counts["nominalizations"]),
+        "readability": (round(206.835 - 1.015 * len(words) / len(lengths)
+                              - 84.6 * sum(syllables(w) for w in words) / len(words), 1) if enough else None),
+    }
+    likeness = human_likeness(values)
+    values["human-likeness"] = likeness["human_percent"] if likeness else None
+    return {"values": values, "counts": counts, "words": len(words), "sentences": len(lengths),
+            "human_likeness": likeness}
+
+
 RUNNERS = {"reading-time": check_reading_time, "ai-punctuation": check_ai_punctuation,
            "ai-phrases": check_ai_phrases, "text-walls": check_text_walls, "visuals": check_visuals,
            "sentence-rhythm": check_sentence_rhythm}
@@ -436,13 +549,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-minutes", type=float, default=DEFAULT_MIN_MINUTES)
     parser.add_argument("--max-minutes", type=float, default=DEFAULT_MAX_MINUTES)
     parser.add_argument("--wpm", type=float, default=DEFAULT_WPM, help="reading rate in words per minute")
+    parser.add_argument("--metric", choices=METRICS,
+                        help="print this metric's counts, then its value alone on the last line (exit 1 if the "
+                             "post is too short to measure)")
     args = parser.parse_args(argv)
     if args.wpm <= 0 or args.min_minutes < 0 or args.max_minutes < args.min_minutes:
         parser.error("need --wpm > 0 and 0 <= --min-minutes <= --max-minutes")
+    if args.metric and args.check:
+        parser.error("use --metric or --check, not both")
     try:
         markdown = Path(args.post).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
         parser.error(f"cannot read {args.post}: {exc}")
+    if args.metric:
+        measured = measure(parse(markdown))
+        value = measured["values"][args.metric]
+        print(json.dumps({"file": str(args.post), "metric": args.metric, **measured}))
+        if value is None:
+            print(f"too short to measure: needs {MIN_METRIC_WORDS}+ prose words and {MIN_METRIC_SENTENCES}+ "
+                  "sentences")
+            return 1
+        if args.metric == "human-likeness":
+            print(f"{value}% human-typical style, {measured['human_likeness']['ai_percent']}% AI-typical")
+        print(value)
+        return 0
     report = {"file": str(args.post), **check_text(markdown, args.check, wpm=args.wpm,
                                                    min_minutes=args.min_minutes, max_minutes=args.max_minutes)}
     print(json.dumps(report, indent=2))

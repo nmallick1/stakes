@@ -12,36 +12,6 @@
       ]
     },
     {
-      "id": "ai-punctuation", "title": "No em dashes, stray en dashes, emoji overuse, decorative symbols, title-case headings or bold overuse (blog_check ai-punctuation)", "level": "A", "weight": 2, "gate": "hard",
-      "anchors": {"0": "blog_check ai-punctuation fails: an em dash, an en dash outside a numeric range, emoji in a heading or more than 2 in the post, a decorative symbol such as an arrow or check mark, a title-case heading, or bold sprinkled through the prose",
-                  "7": "blog_check ai-punctuation passes"},
-      "sources": [
-        {"title": "Wikipedia:Signs of AI writing", "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing", "accessed": "2026-12-21"},
-        {"title": "Contrasting Linguistic Patterns in Human and LLM-Generated News Text (Muñoz-Ortiz et al.)", "url": "https://arxiv.org/abs/2308.09067", "accessed": "2026-12-21"},
-        {"title": "Capitalization (Microsoft Writing Style Guide)", "url": "https://learn.microsoft.com/en-us/style-guide/capitalization", "accessed": "2026-12-21"}
-      ]
-    },
-    {
-      "id": "ai-phrases", "title": "No known AI-tell words, phrases, stacked hedges or repeated rule-of-three lists (blog_check ai-phrases)", "level": "A", "weight": 2, "gate": "hard",
-      "anchors": {"0": "blog_check ai-phrases fails: a listed tell such as delve, tapestry, testament, realm, 'it's not just X, it's Y', 'In today's fast-paced world' or 'In conclusion', or hedges or three-item lists above the per-1000-word allowance",
-                  "7": "blog_check ai-phrases passes"},
-      "sources": [
-        {"title": "Wikipedia:Signs of AI writing", "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing", "accessed": "2026-12-21"},
-        {"title": "Mapping the Increasing Use of LLMs in Scientific Papers (Liang et al., 2024)", "url": "https://arxiv.org/html/2404.01268v1", "accessed": "2026-12-21"},
-        {"title": "Delving into LLM-assisted writing in biomedical publications through excess vocabulary (Kobak et al.)", "url": "https://arxiv.org/abs/2406.07016", "accessed": "2026-12-21"}
-      ]
-    },
-    {
-      "id": "text-walls", "title": "No text walls: every paragraph is at most 5 sentences and 120 words (blog_check text-walls)", "level": "A", "weight": 1, "gate": "hard",
-      "anchors": {"0": "blog_check text-walls fails: a paragraph, list item or quote has more than 5 sentences or more than 120 words",
-                  "7": "blog_check text-walls passes"},
-      "sources": [
-        {"title": "How Chunking Helps Content Processing (Nielsen Norman Group)", "url": "https://www.nngroup.com/articles/chunking/", "accessed": "2026-12-21"},
-        {"title": "Writing for GOV.UK: Use clear language", "url": "https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/writing-guidelines/clear-language/", "accessed": "2026-12-21"},
-        {"title": "How Users Read on the Web (Nielsen Norman Group)", "url": "https://www.nngroup.com/articles/how-users-read-on-the-web/", "accessed": "2026-12-21"}
-      ]
-    },
-    {
       "id": "visuals", "title": "At least one image or diagram per 500 words, each with alt text (blog_check visuals)", "level": "A", "weight": 1, "gate": "hard",
       "anchors": {"0": "blog_check visuals fails: fewer visuals than one per 500 words of prose (minimum 1), or an image or diagram without alt text or caption",
                   "7": "blog_check visuals passes"},
@@ -52,17 +22,31 @@
       ]
     },
     {
-      "id": "sentence-rhythm", "title": "Short, varied sentences: average 8 to 22 words, standard deviation at least 4, none over 35 (blog_check sentence-rhythm)", "level": "A", "weight": 1, "gate": "hard",
-      "anchors": {"0": "blog_check sentence-rhythm fails: the average sentence is outside 8 to 22 words, lengths barely vary, or a sentence runs over 35 words",
-                  "7": "blog_check sentence-rhythm passes"},
+      "id": "human-likeness", "title": "Reads as human-typical style: % of calibrated human-writing signals, AI-tell density, sentence variation and nominalization (blog_check --metric human-likeness)", "level": "M", "weight": 15,
+      "points": {"0": 40, "4": 60, "7": 80},
+      "anchors": {"0": "40% human-typical or less (60% or more AI-typical), where most unedited LLM posts land",
+                  "4": "60% human-typical",
+                  "7": "80% or more human-typical; across 22 human blog posts from before 2022 and 18 LLM posts on the same topics, the median human post scored 97% and the median LLM post 60%"},
       "sources": [
-        {"title": "Sentence length: why 25 words is our limit (Inside GOV.UK)", "url": "https://insidegovuk.blog.gov.uk/2014/08/04/sentence-length-why-25-words-is-our-limit/", "accessed": "2026-12-21"},
-        {"title": "Contrasting Linguistic Patterns in Human and LLM-Generated News Text (Muñoz-Ortiz et al.)", "url": "https://arxiv.org/abs/2308.09067", "accessed": "2026-12-21"},
-        {"title": "Writing tips (Microsoft Writing Style Guide, global communications)", "url": "https://learn.microsoft.com/en-us/style-guide/global-communications/writing-tips", "accessed": "2026-12-21"}
+        {"title": "Wikipedia:Signs of AI writing", "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing", "accessed": "2026-12-21"},
+        {"title": "Do LLMs write like humans? Variation in grammatical and rhetorical styles (Reinhart et al.)", "url": "https://arxiv.org/abs/2410.16107", "accessed": "2026-12-21"},
+        {"title": "Contrasting Linguistic Patterns in Human and LLM-Generated News Text (Mu\u00f1oz-Ortiz et al.)", "url": "https://arxiv.org/abs/2308.09067", "accessed": "2026-12-21"},
+        {"title": "Delving into LLM-assisted writing in biomedical publications through excess vocabulary (Kobak et al.)", "url": "https://arxiv.org/abs/2406.07016", "accessed": "2026-12-21"}
       ]
     },
     {
-      "id": "reads-as-human", "title": "An independent panel of fresh-context judges labels at least 80% of sections human-written", "level": "H", "weight": 3,
+      "id": "readability", "title": "Easy to read: Flesch reading ease (blog_check --metric readability)", "level": "M", "weight": 4,
+      "points": {"0": 30, "4": 45, "7": 60},
+      "anchors": {"0": "30 or below: hard, academic prose",
+                  "4": "45",
+                  "7": "60 or above: plain English"},
+      "sources": [
+        {"title": "A new readability yardstick (Flesch, 1948)", "url": "https://doi.org/10.1037/h0057532", "accessed": "2026-12-21"},
+        {"title": "Flesch\u2013Kincaid readability tests", "url": "https://en.wikipedia.org/wiki/Flesch%E2%80%93Kincaid_readability_tests", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "reads-as-human", "title": "An independent panel of fresh-context judges labels at least 80% of sections human-written", "level": "H", "weight": 2,
       "anchors": {"0": "most section labels are 'AI-written', or the panel was not run",
                   "4": "70 to 79% of section labels are 'human-written'",
                   "7": "at least 80% of all section labels from the panel (5 judges by default, each in a fresh context, blind to the author, sections shuffled) are 'human-written'"},
@@ -75,7 +59,7 @@
       ]
     },
     {
-      "id": "one-idea", "title": "One focused idea, stated as a one-sentence takeaway in the brief", "level": "H", "weight": 2,
+      "id": "one-idea", "title": "One focused idea, stated as a one-sentence takeaway in the brief", "level": "H", "weight": 1,
       "anchors": {"0": "the post mixes several concepts, or the brief has no single takeaway",
                   "4": "one main idea, with a tangent that belongs in another post",
                   "7": "the brief states one takeaway in one sentence and every section serves it; other ideas are proposed as a separate series"},
@@ -86,7 +70,7 @@
       ]
     },
     {
-      "id": "hook", "title": "The first five sentences hook the reader and deliver the takeaway", "level": "H", "weight": 2,
+      "id": "hook", "title": "The first five sentences hook the reader and deliver the takeaway", "level": "H", "weight": 1,
       "anchors": {"0": "the opening is throat-clearing or generic and the takeaway appears late or never",
                   "4": "the takeaway is in the opening but it does not make the reader curious",
                   "7": "within the first five sentences the reader is curious and knows the punchline"},
@@ -97,10 +81,10 @@
       ]
     },
     {
-      "id": "voice-and-engagement", "title": "First person, talking to the reader, in the agreed voice", "level": "H", "weight": 2,
-      "anchors": {"0": "impersonal, over-polished or generic; ignores the saved voice notes",
-                  "4": "first person and readable, but flat in places or drifting from the saved voice notes",
-                  "7": "first person, speaks to the reader as 'you', conversational with contractions and varied rhythm, and matches the saved voice notes"},
+      "id": "voice-and-engagement", "title": "First person, speaking directly to one reader in the agreed voice", "level": "H", "weight": 1,
+      "anchors": {"0": "impersonal, over-polished or generic; addresses a group, team or organization; ignores the saved voice notes",
+                  "4": "first person and readable, but flat in places, inconsistently addresses one reader, or drifts from the saved voice notes",
+                  "7": "first person, speaks directly to one reader as 'you' rather than addressing a group, conversational with contractions and varied rhythm, and matches the saved voice notes"},
       "reason": "Voice and engagement need a reader's judgment against the saved voice notes, drawn from the user's posts or, for a new writer, well-received posts where they publish.",
       "sources": [
         {"title": "Write Like You Talk (Paul Graham)", "url": "https://paulgraham.com/talk.html", "accessed": "2026-12-21"},
@@ -109,7 +93,7 @@
       ]
     },
     {
-      "id": "truthful-experience", "title": "No invented anecdotes, numbers, quotes or screenshots", "level": "H", "weight": 3,
+      "id": "truthful-experience", "title": "No invented anecdotes, numbers, quotes or screenshots", "level": "H", "weight": 2,
       "anchors": {"0": "contains a story, figure, quote or screenshot the user did not provide or confirm",
                   "4": "facts are real but a detail is embellished or unattributed",
                   "7": "every story, number, quote and screenshot comes from the user or a cited source, and gaps were asked about rather than filled"},

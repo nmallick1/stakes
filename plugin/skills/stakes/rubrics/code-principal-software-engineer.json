@@ -3,7 +3,7 @@
   "profile": "Principal software engineer",
   "criteria": [
     {
-      "id": "repeat-pr-risk", "title": "Complete and correct implementation that avoids a repeat PR", "level": "H", "weight": 3,
+      "id": "repeat-pr-risk", "title": "Complete and correct implementation that avoids a repeat PR", "level": "H", "weight": 2,
       "anchors": {"0": "misses required behavior, edge cases or error paths; a follow-up PR is certain",
                   "4": "core behavior correct; some edge cases or error paths missing or untested",
                   "7": "fully implements the task, including edge cases and error paths, with tests that would fail without the change"},
@@ -23,7 +23,61 @@
       ]
     },
     {
-      "id": "big-picture", "title": "Product-wide context, design alternatives and trade-offs", "level": "H", "weight": 2,
+      "id": "changed-line-coverage", "title": "Tests run the changed code (code_metrics diff-coverage)", "level": "M", "weight": 9,
+      "points": {"0": 50, "4": 80, "7": 90},
+      "anchors": {"0": "half or less of the changed executable lines run under the tests",
+                  "4": "80% of changed executable lines run under the tests",
+                  "7": "at least 90% of changed executable lines run under the tests"},
+      "sources": [
+        {"title": "Code Coverage Best Practices (Google Testing Blog): per-commit coverage of 90% is a good lower threshold", "url": "https://testing.googleblog.com/2020/08/code-coverage-best-practices.html", "accessed": "2026-12-21"},
+        {"title": "Quality gates, Sonar way: coverage on new code at least 80% (SonarQube documentation)", "url": "https://docs.sonarsource.com/sonarqube-server/2025.1/instance-administration/analysis-functions/quality-gates", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "complexity-added", "title": "Functions the change adds or makes more complex stay simple (code_metrics complexity)", "level": "M", "weight": 7,
+      "points": {"0": 25, "4": 15, "7": 10},
+      "anchors": {"0": "the change creates a function with cyclomatic complexity of 25 or more",
+                  "4": "the most complex function it adds or worsens has complexity 15",
+                  "7": "no function it adds or worsens exceeds complexity 10"},
+      "sources": [
+        {"title": "NIST SP 500-235, Structured Testing: A Testing Methodology Using the Cyclomatic Complexity Metric (limit of 10)", "url": "https://www.mccabe.com/pdf/mccabe-nist235r.pdf", "accessed": "2026-12-21"},
+        {"title": "Lizard code complexity analyzer (default warning at complexity 15)", "url": "https://github.com/terryyin/lizard", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "duplication-added", "title": "The change adds little duplicated code (code_metrics duplication)", "level": "M", "weight": 6,
+      "points": {"0": 15, "4": 3, "7": 0},
+      "anchors": {"0": "15% or more of the added code lines repeat a block found elsewhere",
+                  "4": "3% of the added code lines repeat a block found elsewhere",
+                  "7": "no added block of 10 or more code lines repeats existing code"},
+      "sources": [
+        {"title": "Quality gates, Sonar way: duplicated lines on new code at most 3% (SonarQube documentation)", "url": "https://docs.sonarsource.com/sonarqube-server/2025.1/instance-administration/analysis-functions/quality-gates", "accessed": "2026-12-21"},
+        {"title": "Refactoring (Martin Fowler)", "url": "https://refactoring.com/", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "new-warnings", "title": "No new linter, type-checker or analyzer warnings on changed lines (code_metrics warnings)", "level": "M", "weight": 7,
+      "points": {"0": 5, "4": 1, "7": 0},
+      "anchors": {"0": "five or more new warnings on the changed lines",
+                  "4": "one new warning on the changed lines",
+                  "7": "the project's linters and type checkers report nothing on the changed lines"},
+      "sources": [
+        {"title": "Quality gates, Sonar way: new code has 0 issues (SonarQube documentation)", "url": "https://docs.sonarsource.com/sonarqube-server/2025.1/instance-administration/analysis-functions/quality-gates", "accessed": "2026-12-21"},
+        {"title": "Software Engineering at Google, Chapter 20: Static Analysis", "url": "https://abseil.io/resources/swe-book/html/ch20.html", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "todo-added", "title": "No deferred work left in the code (code_metrics todo)", "level": "M", "weight": 3,
+      "points": {"0": 4, "4": 1, "7": 0},
+      "anchors": {"0": "four or more TODO, FIXME, HACK or XXX markers added",
+                  "4": "one marker added",
+                  "7": "no TODO, FIXME, HACK or XXX markers added"},
+      "sources": [
+        {"title": "Technical Debt (Martin Fowler)", "url": "https://martinfowler.com/bliki/TechnicalDebt.html", "accessed": "2026-12-21"}
+      ]
+    },
+    {
+      "id": "big-picture", "title": "Product-wide context, design alternatives and trade-offs", "level": "H", "weight": 1,
       "anchors": {"0": "ignores callers, data, operations or other teams; no alternatives considered",
                   "4": "main context considered; trade-offs partly implicit",
                   "7": "accounts for the wider system, understood from the code and any available logs and telemetry, and states the alternatives and trade-offs explicitly"},
@@ -34,7 +88,7 @@
       ]
     },
     {
-      "id": "engineering-debt", "title": "Adds no engineering debt", "level": "H", "weight": 2,
+      "id": "engineering-debt", "title": "Adds no engineering debt", "level": "H", "weight": 1,
       "anchors": {"0": "adds hacks, TODOs, dead code, untested behavior or shortcuts without a plan to repay them",
                   "4": "adds minor, acknowledged debt",
                   "7": "adds no debt and leaves the code it touches at least as healthy as before"},
@@ -45,7 +99,7 @@
       ]
     },
     {
-      "id": "reuse", "title": "Appropriate reuse or extension of existing code", "level": "H", "weight": 2,
+      "id": "reuse", "title": "Appropriate reuse or extension of existing code", "level": "H", "weight": 1,
       "anchors": {"0": "adds a parallel implementation or copies existing logic",
                   "4": "works, with some missed reuse",
                   "7": "reuses or extends existing code where it fits, changing that code where it should change"},
@@ -56,7 +110,7 @@
       ]
     },
     {
-      "id": "independent-quality", "title": "Production-grade performance, robustness, scalability and maintainability", "level": "H", "weight": 3,
+      "id": "independent-quality", "title": "Production-grade performance, robustness, scalability and maintainability", "level": "H", "weight": 1,
       "anchors": {"0": "slow, fragile or wasteful at the product's real scale, or hard to maintain",
                   "4": "sound for expected use; some performance limits or failure modes unaddressed",
                   "7": "performs at the expected scale, handles realistic failures, is observable and easy to maintain"},
@@ -68,7 +122,7 @@
       ]
     },
     {
-      "id": "current-behavior", "title": "Current behavior established from code and telemetry, not documentation alone", "level": "H", "weight": 2,
+      "id": "current-behavior", "title": "Current behavior established from code and telemetry, not documentation alone", "level": "H", "weight": 1,
       "anchors": {"0": "the change rests on assumptions or documentation about how the product behaves today",
                   "4": "checked against the code; production telemetry or relevant mismatches not considered",
                   "7": "claims about current behavior are backed by the code and production telemetry, and documentation mismatches are disclosed"},
@@ -79,7 +133,7 @@
       ]
     },
     {
-      "id": "end-to-end-verified", "title": "Works end to end for its users, verified independently", "level": "H", "weight": 3,
+      "id": "end-to-end-verified", "title": "Works end to end for its users, verified independently", "level": "H", "weight": 1,
       "anchors": {"0": "not used as a user would, or the evaluator's independent subagents found it broken",
                   "4": "the main path works in use; important user scenarios or error paths unverified",
                   "7": "the evaluator's independent subagents used the change in an isolated environment and every user-visible acceptance criterion worked"},
@@ -101,7 +155,7 @@
       ]
     },
     {
-      "id": "observability", "title": "Logging and telemetry follow the repository's conventions and exclude sensitive data", "level": "H", "weight": 2,
+      "id": "observability", "title": "Logging and telemetry follow the repository's conventions and exclude sensitive data", "level": "H", "weight": 1,
       "anchors": {"0": "new behavior cannot be diagnosed in operation, or logs or telemetry include PII, secrets or tokens",
                   "4": "key paths observable; some gaps, noise or departures from the repository's conventions",
                   "7": "new behavior is observable where it matters, using the repository's existing logging and telemetry conventions, with no PII or secrets"},
@@ -112,7 +166,7 @@
       ]
     },
     {
-      "id": "repo-conventions", "title": "Repository conventions and deviations from standards are acknowledged", "level": "H", "weight": 2,
+      "id": "repo-conventions", "title": "Repository conventions and deviations from standards are acknowledged", "level": "H", "weight": 1,
       "anchors": {"0": "silently overrides a repository convention with an outside standard, or silently follows a deviation without stating its risk",
                   "4": "follows the repository's conventions; some relevant deviations or their risks not raised with the user",
                   "7": "each relevant deviation from established standards is identified with its risk, confirmed by the user, recorded and followed as decided"},
@@ -123,7 +177,7 @@
       ]
     },
     {
-      "id": "simplicity", "title": "Simplest design that fully solves the task", "level": "H", "weight": 2,
+      "id": "simplicity", "title": "Simplest design that fully solves the task", "level": "H", "weight": 1,
       "anchors": {"0": "speculative abstraction, needless indirection or scope beyond the task",
                   "4": "some unnecessary complexity",
                   "7": "no more complex than the task requires and easy to understand at review"},

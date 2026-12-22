@@ -1,7 +1,7 @@
 # Step: hand off to the user
 
-The user reviews and publishes. stakes never pushes, opens a PR, or merges. The guard hook blocks
-those during an active run, and you must not try to get around it.
+The user reviews and publishes. stakes never pushes, opens a PR, or merges. When the guard
+hook is installed it blocks these during a run; with or without it, don't work around this.
 
 Write these files in `paths.handoff`:
 
@@ -11,13 +11,11 @@ Write these files in `paths.handoff`:
   requested that was not delivered. Write `None` for an empty list. Then a **Verification** section:
   where the evaluator's subagents used the result, what they observed and the outcome, the resources
   created and whether they were removed, or the user's own words waiving it, stated plainly. Then
-  the attempt handed off,
-  automated check results,
-  advisory ratings with reasons, reviewer findings and evidence, including disputed or subjective
-  matters, and any remaining
-  failures or unassessed criteria. For coding work include the specialist-review reports or their
-  packet location. Distinguish the final decision from the best attempt handed off
-  when they differ. Say what the
+  the attempt handed off, automated check results, the quality score with each metric's measured
+  value and score and the rubric's metric share, advisory ratings with reasons, reviewer findings
+  and evidence, including disputed or subjective matters, and any remaining failures or unassessed
+  criteria. For coding work include the specialist-review reports or their packet location.
+  Distinguish the final decision from the best attempt handed off when they differ. Say what the
   checks cannot establish; do not present them as a guarantee of overall quality. If fired, say so
   plainly at the top. Include relevant host limitations and identify unverified capabilities
   without asking the user to accept them. For legacy runs, report code and judged scores separately.

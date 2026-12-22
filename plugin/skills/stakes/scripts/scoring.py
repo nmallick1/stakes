@@ -22,6 +22,8 @@ SCALE_MAX = 7
 RETAIN_THRESHOLD = 0.75
 METRIC_FLOOR = 0.3
 NIT_SEVERITY = 2
+QUALITY_THRESHOLD = 5  # the weighted M score an attempt needs to be retained
+METRIC_SCORE_FLOOR = 2  # and no single M score may fall below this
 PROOF_SEVERITY = 4  # findings at least this severe must carry proof, else they count as a nit
 JUDGED_PROOF_BELOW = 6  # a level C score below this must carry proof
 GATE_COST = {"hard": 1, "instant": 2}
@@ -160,8 +162,7 @@ def preflight_checks(run_id: str, session: str | None) -> dict:
             packet.mkdir()
             git("worktree", "add", "--detach", "-q", worktree, record["base"], cwd=record["repo_path"])
             try:
-                env = {**os.environ, "STAKES_PACKET": str(packet), "STAKES_RUN": run_id}
-                results = _execute_checks(rubric, worktree, record["base"], env)
+                results = _execute_checks(rubric, worktree, record["base"], _check_env(record, packet))
             finally:
                 git("worktree", "remove", "--force", worktree, cwd=record["repo_path"])
         def remember_preflight(r: dict) -> None:
@@ -169,6 +170,22 @@ def preflight_checks(run_id: str, session: str | None) -> dict:
             state.remember_session(r, session)
         state.update_run(run_id, remember_preflight)
         return {"baseline": record["base"], "checks": results}
+
+
+def _measured_value(output: str) -> float | None:
+    """The number a metric check printed on its last non-empty output line."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if not lines:
+        return None
+    try:
+        value = float(lines[-1])
+    except ValueError:
+        return None
+    return value if value == value and abs(value) != float("inf") else None
+
+
+def _check_env(record: dict, packet: Path) -> dict:
+    return {**os.environ, "STAKES_PACKET": str(packet), "STAKES_RUN": record["id"], "STAKES_BASE": record["base"]}
 
 
 def _execute_checks(rubric: dict, worktree: str, commit: str, env: dict) -> list[dict]:
@@ -184,6 +201,12 @@ def _execute_checks(rubric: dict, worktree: str, commit: str, env: dict) -> list
             _restore(worktree, commit)
         result = {"id": c["id"], "passed": exit_code == 0 and not changed, "exit": exit_code,
                   "output": output[-OUTPUT_TAIL:]}
+        if c["level"] == "M" and result["passed"]:
+            value = _measured_value(output)
+            if value is None:
+                result.update(passed=False, error="a metric check must print its number on the last output line")
+            else:
+                result.update(value=value, score=rubrics.metric_score(c["points"], value))
         if exit_code is None:
             result["timed_out"] = True
         if changed:
@@ -213,11 +236,11 @@ def run_checks(run_id: str, session: str | None) -> dict:
         packet = packet_dir(run_id, n)
         if record.get("workflow_version") == 3 and (packet / VERDICT).exists():
             raise StakesError("the evaluator has already reviewed this packet; checks cannot be rerun")
-        env = {**os.environ, "STAKES_PACKET": str(packet), "STAKES_RUN": run_id}
-        results = _execute_checks(rubric, worktree, commit, env)
+        results = _execute_checks(rubric, worktree, commit, _check_env(record, packet))
         state.write_json(packet / "checks.json", results)
         state.update_run(run_id, lambda r: state.remember_session(r, session))
-        return {"attempt": n, "checks": [{k: r[k] for k in ("id", "passed", "exit")} for r in results],
+        return {"attempt": n, "checks": [{k: r[k] for k in ("id", "passed", "exit", "value", "score") if k in r}
+                                         for r in results],
                 "timed_out": [r["id"] for r in results if r.get("timed_out")],
                 "changed_source": [r["id"] for r in results if r.get("changed_source")]}
 
@@ -372,16 +395,43 @@ def record_assessment(run_id: str, criterion: str, score_value: int, evidence: s
         return {"attempt": n, "criterion": criterion, **assessments[criterion]}
 
 
+def _code_row(c: dict, by_check: dict) -> dict:
+    """Score of a criterion decided by a command: pass/fail for A/B, the measured value through `points` for M.
+
+    A metric's score is recomputed from the locked rubric, so an edited checks.json score has no effect.
+    """
+    if c["id"] not in by_check:
+        raise ValueError(f"no check result for {c['id']}; run run-checks")
+    result = by_check[c["id"]]
+    row = {"id": c["id"], "level": c["level"], "weight": c["weight"]}
+    if c["level"] == "M":
+        value = result.get("value")
+        ok = bool(result.get("passed")) and isinstance(value, (int, float)) and not isinstance(value, bool)
+        return {**row, "score": rubrics.metric_score(c["points"], value) if ok else 0, "source": "metric",
+                "value": value if ok else None, "failed": not ok}
+    return {**row, "score": 7 if result.get("passed") else 0, "source": "code", "failed": not result.get("passed")}
+
+
+def _quality(rows: list[dict]) -> dict:
+    """The math-measured quality score (weighted mean of M scores) and whether it clears the retention bar."""
+    metrics = [r for r in rows if r["source"] == "metric"]
+    if not metrics:
+        return {"quality_score": None, "quality_ok": True}
+    score = sum(r["weight"] * r["score"] for r in metrics) / sum(r["weight"] for r in metrics)
+    low = [r["id"] for r in metrics if r["score"] < METRIC_SCORE_FLOOR]
+    return {"quality_score": round(score, 2), "quality_below_floor": low,
+            "quality_ok": score >= QUALITY_THRESHOLD and not low}
+
+
 def evaluate_measured(rubric: dict, checks: list[dict], assessments: dict) -> dict:
     """Score only automated checks and explicit human assessments, never model judgment."""
     by_check = {c["id"]: c for c in checks}
     rows, missing = [], []
     for c in rubric["criteria"]:
         if c["level"] in rubrics.CODE_LEVELS:
-            if c["id"] not in by_check:
-                raise ValueError(f"no check result for {c['id']}; run run-checks")
-            value, source = (7 if by_check[c["id"]]["passed"] else 0), "code"
-        elif c["level"] == "H":
+            rows.append(_code_row(c, by_check))
+            continue
+        if c["level"] == "H":
             assessment = assessments.get(c["id"])
             if assessment is None:
                 value, source = None, "unassessed"
@@ -395,12 +445,12 @@ def evaluate_measured(rubric: dict, checks: list[dict], assessments: dict) -> di
             raise ValueError(f"{c['id']}: LLM-judged criteria are not supported for new runs")
         rows.append({"id": c["id"], "level": c["level"], "weight": c["weight"],
                      "score": value, "source": source})
-    failed_checks = [r for r in rows if r["source"] == "code" and r["score"] == 0]
+    failed_checks = [r for r in rows if r.get("failed")]
     if missing and not failed_checks:
         raise ValueError("human assessment required before scoring: " + ", ".join(missing))
     weight = sum(r["weight"] for r in rows)
     overall = sum(r["weight"] * (r["score"] or 0) for r in rows) / weight / SCALE_MAX
-    code = [r for r in rows if r["source"] == "code"]
+    code = [r for r in rows if r["source"] in ("code", "metric")]
     code_score = (sum(r["weight"] * r["score"] for r in code) / sum(r["weight"] for r in code)
                   if code else None)
     return {"criteria": rows, "findings": [], "blocking_findings": len(failed_checks),
@@ -434,10 +484,9 @@ def evaluate_reviewed(rubric: dict, checks: list[dict], verdict: dict, brief_tex
     rows, unmeasured = [], []
     for c in rubric["criteria"]:
         if c["level"] in rubrics.CODE_LEVELS:
-            if c["id"] not in by_check:
-                raise ValueError(f"no check result for {c['id']}; run run-checks")
-            value, source = (7 if by_check[c["id"]]["passed"] else 0), "code"
-        elif c["level"] == "H":
+            rows.append(_code_row(c, by_check))
+            continue
+        if c["level"] == "H":
             value, source = None, "unmeasured"
             unmeasured.append(c["id"])
         else:
@@ -465,19 +514,22 @@ def evaluate_reviewed(rubric: dict, checks: list[dict], verdict: dict, brief_tex
                     and goal in valid_goals and isinstance(proof, str) and bool(proof.strip())
                     and isinstance(impact, str) and bool(impact.strip()))
         classified.append({**f, "blocking": blocking, "counted_severity": severity if blocking else 0})
-    failed = [r for r in rows if r["source"] == "code" and r["score"] == 0]
+    failed = [r for r in rows if r.get("failed")]
     blocked = [f for f in classified if f["blocking"]]
-    code = [r for r in rows if r["source"] == "code"]
+    code = [r for r in rows if r["source"] in ("code", "metric")]
     code_score = (sum(r["weight"] * r["score"] for r in code) / sum(r["weight"] for r in code)
                   if code else None)
     overall = None if code_score is None else round(code_score / SCALE_MAX, 4)
     reward = round((overall if overall is not None else 0.0)
                    - sum(f["counted_severity"] / SCALE_MAX for f in blocked), 4)
+    quality = _quality(rows)
     return {"criteria": rows, "findings": classified, "blocking_findings": len(blocked),
             "notes": [], "overall": overall, "reward": reward,
             "gate": 0, "code_score": None if code_score is None else round(code_score, 2),
             "judged_score": None, "advisory_scores": advisory, "unassessed": unmeasured,
-            "retained": not failed and not blocked}
+            **{k: v for k, v in quality.items() if k != "quality_ok"},
+            "metric_share": rubrics.metric_share_note(rubric["criteria"])["metric_share"],
+            "retained": not failed and not blocked and quality["quality_ok"]}
 
 
 def evaluate(rubric: dict, checks: list[dict], verdict: dict) -> dict:

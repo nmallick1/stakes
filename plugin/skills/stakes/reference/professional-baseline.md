@@ -19,7 +19,8 @@ document and reality disagree, reality wins: note the mismatch in the plan for t
 
 Try the result the way its audience will. Writing it and checking it on paper is not enough: it
 must be shown to work in use. The independent evaluator checks this through its own subagents; it
-does not take your word. Only the user can waive this, in their own words.
+does not take your word. Only the user can waive this, in their own words; [attempts.md](attempts.md)
+has the procedure.
 
 ## In practice
 

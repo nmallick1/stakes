@@ -1,0 +1,89 @@
+# Step: plan and review
+
+Use the host's plan mode if available. The plan is the human-reviewable contract for how the
+confirmed brief will be delivered. Write it to `paths.plan`.
+
+## Required sections
+
+Code checks the section headings and the labeled lines below, so keep them exactly.
+
+- `## Summary`: what will be delivered and how, in a few lines.
+- `## Scope Changes`, presented right after the summary:
+  - `Beyond the request:` every item the plan delivers beyond the user's own requirements: the
+    brief's `(added)` criteria and any further expansion the plan needs, such as changing shared
+    code, migrating callers or fixing an adjacent defect, each with its reason.
+  - `Not delivered:` anything requested that will not be delivered.
+  - Write `None` when a list is empty.
+- `## Evidence and Verification`, with `Current behavior:` and `End-to-end verification:` lines
+  (see below).
+- `## Detailed Plan`: the full scope, deliverables, approach, alternatives, trade-offs, reuse, edge
+  cases, risks, checks and AC mapping, plus the delivery units.
+- `## Independent Review`: reviewers, findings and resolutions, and the system-design assessment or
+  why none was needed.
+
+## Evidence and Verification
+
+Before planning, establish how things work today from the source of truth, not documentation alone
+(see [professional-baseline.md](professional-baseline.md)).
+
+- `Current behavior:` what you examined, such as code and telemetry, and what it showed, including
+  any documentation that disagreed.
+- `End-to-end verification:` where and how the result will be used as its audience would. For
+  deployment, name the isolated environment and the access or credentials you need from the user.
+
+Fill in both; neither is optional for you. If the user has waived end-to-end verification, write
+`Waived by user: <their own words>` and call the waiver out when presenting the plan (procedure in
+[attempts.md](attempts.md)). Plan reviewers check this section.
+
+## Delivery units
+
+Decide whether one manageable unit or several logically grouped units would make delivery and review
+easier. Choose units that suit the profession and task: PRs for development, a research plan and
+findings report for UX, a case analysis and supporting evidence for legal work, an itinerary and
+reservation details for travel planning. These are examples, not required splits.
+
+Explain the choice. For a split, give each unit's purpose, deliverables, acceptance criteria,
+dependencies, order and verification. The whole requested scope stays in this run: units are
+delivery groups, not permission to defer work.
+
+## Review team and system-design assessment
+
+Assemble a team of independent `reviewer` subagents, each in a fresh context with one dedicated
+focus, to examine the whole plan including the proposed grouping. You remain accountable. Prefer a
+different model family or version if the host offers one; otherwise disclose the limitation. If
+independent subagents are unavailable, pause rather than reviewing your own plan.
+
+Give separate reviewers security, architecture, QA, blind spots, an advocate for the user's desired
+outcome, and an adversary challenging assumptions. Adapt these perspectives to the profession and
+task. Have them examine the plan's checks too.
+
+When the problem affects a system's architecture, integrations, data flows, operational behavior,
+scale or other system-wide trade-offs, ask the architecture reviewer for a system-design assessment.
+Scope it to the problem: relevant boundaries, interfaces and dependencies, alternatives, failure
+modes, security, capacity, operations, migration and trade-offs, without imposing irrelevant
+complexity. For non-coding work, give the equivalent whole-system assessment to a specialist suited
+to the profession, covering people, processes, handoffs, dependencies, constraints, failure modes
+and alternatives rather than software terms. If no assessment is warranted, record why. Record the
+assessment, assumptions, evidence gaps, findings and resolutions under Independent Review, and
+re-review material design changes.
+
+## Review and feedback limits
+
+1. Make one revision to address the review, record findings and resolutions under Independent
+   Review, and re-review material changes. If findings remain unresolved after that re-review,
+   pause the run and explain why.
+2. Run `STAKES present-plan --run <id>` and follow the skill's **Pending user responses**: summary
+   first, then Scope Changes, the detailed plan and unresolved matters. The same message may ask for
+   permission to run checks.
+3. Incorporate at most three rounds of user feedback, re-reviewing material changes. If feedback is
+   still unresolved, pause with the approval-limit reason. Don't restart the same approval cycle to
+   get around a limit.
+
+## After approval
+
+1. Implement nothing before explicit approval. Record it with `STAKES confirm-plan --run <id>`.
+2. Save supported, reusable lessons from the user's decisions and the review to the appropriate
+   memory scope. It is fine to have none.
+3. With separate permission to run checks (see **Pending user responses**), run and inspect
+   `STAKES preflight-checks --run <id>`, then `STAKES lock-rubric --run <id>`.
+4. Save newly approved general criteria with `STAKES save-rubric --run <id>`.

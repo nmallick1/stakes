@@ -4,7 +4,7 @@
   "extends": "Principal software engineer",
   "criteria": [
     {
-      "id": "threat-model", "title": "Threats to the change are modeled and mitigated", "level": "H", "weight": 3,
+      "id": "threat-model", "title": "Threats to the change are modeled and mitigated", "level": "H", "weight": 2,
       "anchors": {"0": "trust boundaries, entry points and threats are not identified",
                   "4": "main threats identified; some mitigations missing or unverified",
                   "7": "assets, trust boundaries, entry points and threats are identified, each mitigated or explicitly accepted with reasoning"},
@@ -15,7 +15,7 @@
       ]
     },
     {
-      "id": "input-handling", "title": "Untrusted input is validated and output is encoded for its context", "level": "H", "weight": 3,
+      "id": "input-handling", "title": "Untrusted input is validated and output is encoded for its context", "level": "H", "weight": 2,
       "anchors": {"0": "untrusted input reaches queries, commands, files or markup without validation or encoding",
                   "4": "main inputs handled; some paths or contexts unprotected",
                   "7": "every untrusted input is validated at its trust boundary and encoded or parameterized for each sink"},
@@ -26,7 +26,7 @@
       ]
     },
     {
-      "id": "access-control", "title": "Authentication and authorization are enforced", "level": "H", "weight": 3,
+      "id": "access-control", "title": "Authentication and authorization are enforced", "level": "H", "weight": 2,
       "anchors": {"0": "a new or changed operation is reachable without the required authentication or authorization",
                   "4": "checks present; some paths rely on the caller or deny-by-default is missing",
                   "7": "every operation enforces authentication and least-privilege authorization server-side, denying by default"},
@@ -34,6 +34,17 @@
       "sources": [
         {"title": "OWASP Authorization Cheat Sheet", "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html", "accessed": "2026-12-18"},
         {"title": "OWASP Top 10", "url": "https://owasp.org/Top10/", "accessed": "2026-12-18"}
+      ]
+    },
+    {
+      "id": "security-findings-added", "title": "No new static security analysis findings on changed lines (code_metrics warnings with the project's SAST tool)", "level": "M", "weight": 13,
+      "points": {"0": 2, "3": 1, "7": 0},
+      "anchors": {"0": "two or more new security findings on the changed lines",
+                  "3": "one new security finding on the changed lines",
+                  "7": "the security analyzer reports nothing on the changed lines"},
+      "sources": [
+        {"title": "NIST SP 800-218, Secure Software Development Framework (SSDF) Version 1.1 (PW.7, PW.8: review and analyze code)", "url": "https://csrc.nist.gov/pubs/sp/800/218/final", "accessed": "2026-12-21"},
+        {"title": "OWASP Source Code Analysis Tools", "url": "https://owasp.org/www-community/Source_Code_Analysis_Tools", "accessed": "2026-12-21"}
       ]
     },
     {
@@ -54,7 +65,7 @@
       ]
     },
     {
-      "id": "security-tests", "title": "Security controls are verified by negative tests", "level": "H", "weight": 2,
+      "id": "security-tests", "title": "Security controls are verified by negative tests", "level": "H", "weight": 1,
       "anchors": {"0": "no tests exercise security controls or abuse cases",
                   "4": "some controls tested; important abuse cases missing",
                   "7": "each control the change adds or relies on has tests that fail when it is bypassed"},

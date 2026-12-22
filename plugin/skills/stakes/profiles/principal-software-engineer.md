@@ -21,6 +21,9 @@ secure, performant and operable at the product's real scale, and fit for the sys
   rather than adding a parallel path. Leave the code easier to maintain than you found it.
 - **Proof.** Prove behavior with tests that would fail without the change, then use the feature end
   to end as a user would. Never claim it works without having seen it work.
+- **Measured quality.** The shipped rubric scores most of the quality bar with math on the change
+  itself: how much of it the tests run, and the complexity, duplication, warnings and TODOs it
+  adds. Earn the numbers by writing better code, never by gaming them.
 
 ## How a principal works
 

@@ -36,6 +36,13 @@ Review the brief, rubric and plan before work starts. Stakes works in a separate
 the checks you approved and gets independent reviews. It can make one correction attempt. You decide
 what to do with the result; Stakes won't push, open a PR or merge.
 
+Quality is measured, not just asserted. Pass/fail checks show the work is complete. Metric checks
+score how good it is with math anyone can rerun: for code, how much of the change the tests run
+and the complexity, duplication and warnings it adds; for blog posts, what percentage of the
+writing style is human-typical versus AI-typical, and readability. An attempt needs a quality score of at
+least 5 out of 7 to be kept. Stakes aims for 70% of the quality bar to come from these numbers and
+tells you when a rubric falls short. The evaluator watches for gamed numbers, such as deleted tests.
+
 For code, Stakes works as a **Principal software engineer** by default: system design, performance
 at scale and production-ready code. Ready-to-use rubrics cover that profile and **Security engineer**.
 For blog posts there's a **Blog writer**: one idea per post, a first-person voice, real stories
@@ -56,7 +63,8 @@ Other integrations are in future scope.
 - A guard hook helps stop publishing commands during a run. It's a guardrail, not a security
   boundary.
 - Run state and memory stay on your machine, under `~/.stakes`.
-- Checks only prove what they test. Reviewer ratings are advisory.
+- Checks only prove what they test, and metrics only measure what they count. Reviewer ratings are
+  advisory. The complexity metric needs `pip install lizard`.
 - The evaluator starts its own subagents, so your CLI has to allow nested subagents (in Copilot CLI,
   see `subagents.maxDepth`). If it can't, the run pauses and asks you.
 

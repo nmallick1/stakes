@@ -6,25 +6,25 @@ entire agreed scope. If fixing a finding requires a different approach, use the 
 **Pending user responses** instructions to ask the user;
 start a new run for an approved changed plan rather than silently changing the contract.
 
-1. Follow the approved plan. Organize deliverables into the planned work units, with clear file or
-   section boundaries and logically grouped local commits where practical. Track the deliverables,
-   commit ranges and any correction commits needed for each unit. The units may share the run's
-   branch. Complete the whole scope before the run is scored. Verify the work, then use it end to
-   end as the approved plan's `End-to-end verification:` says: for code, run or deploy it and use
-   the feature as an end user, beyond the project's tests. You may hand parts of this to
-   fresh-context subagents. Follow the deployment and security rules
-   in the coding profile. Write your record of where it ran, the steps you took, what happened and
-   the resources you created, then snapshot it with
-   `STAKES attempt-done --run <id> --verification <file>`. Only the user can waive end-to-end
-   verification. If they ask to skip it, run
-   `STAKES present-waiver --run <id> --user-words "<their own words>"`, show them the waiver and wait
-   for their reply under **Pending user responses**; record it with
-   `STAKES waive-verification --run <id>` only after they confirm. Never waive it yourself, and never
-   waive a failure the evaluator observed: fix it in the next attempt.
-   If the work turns out to need a change outside the approved plan, ask the user first when it is
-   material. Otherwise make it only when it is necessary for the agreed scope, and record it with its
-   reason for the handoff. Never expand scope silently.
-2. With the user's approval to run project code on the host, run `STAKES run-checks --run <id>`.
+1. Follow the approved plan and complete the whole scope before the run is scored.
+   - Implement in the planned work units, with clear file or section boundaries and logically
+     grouped local commits where practical. Track each unit's deliverables, commit ranges and any
+     correction commits. Units may share the run's branch.
+   - Verify the work, then use it end to end as the plan's `End-to-end verification:` line says:
+     for code, run or deploy it and use the feature as an end user, beyond the project's tests. You
+     may hand parts of this to fresh-context subagents. Follow the deployment and security rules in
+     [coding-profile.md](coding-profile.md).
+   - Write your record of where it ran, the steps you took, what happened and the resources you
+     created, then snapshot it with `STAKES attempt-done --run <id> --verification <file>`.
+   - Only the user can waive end-to-end verification. If they ask to skip it, run
+     `STAKES present-waiver --run <id> --user-words "<their own words>"`, show them the waiver and
+     wait under **Pending user responses**. Record it with `STAKES waive-verification --run <id>`
+     only after they confirm. Never waive it yourself, and never waive a failure the evaluator
+     observed: fix it in the next attempt.
+   - If the work needs a change outside the approved plan, ask the user first when it is material.
+     Otherwise make it only when the agreed scope requires it, and record it with its reason for the
+     handoff, so no expansion is silent.
+2. With the user's permission to run checks on the host, run `STAKES run-checks --run <id>`.
    Checks operate on the snapshot and reset the worktree after each check.
 3. For coding work, launch independent fresh-context `reviewer` subagents to evaluate quality,
    simplicity, robustness, scalability and long-term maintainability of the submitted snapshot,
@@ -49,9 +49,7 @@ start a new run for an approved changed plan rather than silently changing the c
    Subjective, disputed, minor, or insufficiently supported findings do not block, but are shown
    with the final verdict. H ratings are advisory and do not decide retention. The script validates finding structure and
    applies the rule; it cannot establish that the reviewer's evidence or judgment is true.
-   The numeric reward is the normalized automated score (zero when no checks exist) minus the
-   sum of blocking finding severities divided by seven. It ranks attempts; it is not an overall
-   quality score and does not replace the explicit retention rules.
+   `score` reports a reward that only ranks attempts; it is not a quality score.
 6. On `continue`, fix the blocking defects identified by checks or the evaluator without changing the
    approved approach. Repeat snapshot, checks, evaluation, and scoring once. On `retained` or
    `fired`, follow [handoff.md](handoff.md). A fired run hands back its best attempt.

@@ -171,7 +171,7 @@ def _dispatch(args, session: str | None):
     if cmd == "present-brief":
         return _show(brief.present(args.run, session))
     if cmd == "present-rubric":
-        return _show(rubric.present(args.run, session))
+        return {**_show(rubric.present(args.run, session)), **rubric.metric_share_note(rubric.load(args.run)["criteria"])}
     if cmd == "approve-rubric":
         return _show(rubric.approve(args.run, session))
     if cmd == "present-plan":
@@ -185,7 +185,8 @@ def _dispatch(args, session: str | None):
     if cmd == "dismiss-pending":
         return _show(runs.dismiss_pending(args.run, session))
     if cmd == "preflight-checks":
-        return scoring.preflight_checks(args.run, session)
+        return {**scoring.preflight_checks(args.run, session),
+                **rubric.metric_share_note(rubric.load(args.run)["criteria"])}
     if cmd == "lock-rubric":
         return _show(rubric.lock(args.run, session))
     if cmd == "save-rubric":
@@ -193,6 +194,8 @@ def _dispatch(args, session: str | None):
     if cmd == "saved-rubric":
         path = rubric.saved_path(args.work_type, args.profile)
         shipped = None if path.exists() or args.profile is None else rubric.builtin(args.work_type, args.profile)
+        if shipped:
+            shipped.update(rubric.metric_share_note(shipped["criteria"]))
         return {"path": str(path), "exists": path.exists(), "builtin": shipped}
     if cmd == "attempt-done":
         record = Path(args.verification).read_text(encoding="utf-8") if args.verification else None

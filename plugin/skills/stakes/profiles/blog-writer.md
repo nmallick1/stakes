@@ -11,16 +11,20 @@ remembers. The reader should feel a person talking to them, because a person is.
   takeaway. Web visitors decide within about 10 seconds whether to stay
   ([NN/g](https://www.nngroup.com/articles/how-long-do-users-stay-on-web-pages/)), so lead with the
   point ([inverted pyramid](https://www.nngroup.com/articles/inverted-pyramid/)).
-- **A human voice.** First person, talking to the reader as "you". Write like you talk
+- **A human voice.** Write in first person and address one reader directly as "you", not a group,
+  team or organization. Even when many people will read the post, make it feel like a conversation
+  with one person. Write like you talk
   ([Paul Graham](https://paulgraham.com/talk.html); [Microsoft](https://learn.microsoft.com/en-us/style-guide/top-10-tips-style-voice)):
   contractions and the odd fragment are fine, spelling stays correct. Don't polish the person out of
   it; perfect grammar isn't what makes writing read as human
   ([Wikipedia](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)).
-- **Rhythm.** Mostly short sentences, never all the same length: average 8 to 22 words, none over
-  35, clear variation. Human prose has more scattered sentence lengths than LLM output
-  ([Muñoz-Ortiz et al.](https://arxiv.org/abs/2308.09067)); GOV.UK splits sentences over 25 words
+- **Rhythm.** Mostly short sentences, never all the same length: average about 8 to 22 words with
+  clear variation. A long sentence that reads well is fine; published human writers use them, and
+  human prose has more scattered sentence lengths than LLM output
+  ([Muñoz-Ortiz et al.](https://arxiv.org/abs/2308.09067)). GOV.UK splits sentences over 25 words
   and keeps paragraphs to 5 sentences or fewer
-  ([GOV.UK](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/writing-guidelines/clear-language/)).
+  ([GOV.UK](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/writing-guidelines/clear-language/)),
+  a good default rather than a hard limit.
 - **Length.** 5 to 8 minutes of reading at 238 words per minute, the average silent reading rate
   for English non-fiction ([Brysbaert 2019](https://osf.io/preprints/psyarxiv/xynwg)): about 1,190
   to 1,900 words. Medium found 7-minute posts captured the most reading time
@@ -83,10 +87,16 @@ generic writing ([Wikipedia](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI
   - Show the user the notes with the posts they came from, and save them once the user agrees
     (`STAKES memory-add --scope profile --source human --run <id> --lesson "Voice: ..."`). Follow
     them in every run, and update them as the user's own posts build up.
-- Before drafting, get from the user the one-sentence takeaway, the audience, the true story, the
-  numbers and the screenshots. Where something is missing, ask or leave it out; never fill the gap.
+- Before drafting, get from the user the one-sentence takeaway, the intended reader, the true story,
+  the numbers and the screenshots. Where something is missing, ask or leave it out; never fill the
+  gap.
+- Ask who signs off before the post goes public and which details may be shared. Costs, incidents,
+  vendors and internal systems often need approval.
 - Write the hook first, then one section per beat of the story, then the visuals.
-- Run `scripts/blog_check.py` on the post and fix every finding by rewriting the sentence, not by
-  swapping in a synonym that keeps the pattern. Then read the post aloud.
+- Run the skill's `scripts/blog_check.py` on the post as a lint, and reread every sentence it flags. Fix a
+  real tell by rewriting the sentence, not by swapping in a synonym that keeps the pattern; a long
+  sentence or paragraph that reads well can stay, since published human writers trip these limits
+  too. Then run `--metric human-likeness`, which reports how human-typical the style is in percent;
+  the rubric scores that number, not the lint. Then read the post aloud.
 
 Apply [professional-baseline.md](../reference/professional-baseline.md) in full.

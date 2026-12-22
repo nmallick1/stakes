@@ -85,10 +85,12 @@ def verification(passed=True, outcome=None):
 
 def criterion(cid, level="A", weight=1, **extra):
     c = {"id": cid, "title": cid, "level": level, "weight": weight, "anchors": {"0": "bad", "7": "good"}}
-    if level in ("A", "B"):
+    if level in ("A", "B", "M"):
         c["check"] = PASS
     else:
         c["reason"] = "Needs reading the design in context to judge."
+    if level == "M":
+        c["points"] = {"0": 0, "7": 10}
     c.update(extra)
     if "ac" not in c:
         c.setdefault("sources", SOURCE)
@@ -604,6 +606,43 @@ class ReviewedWorkflowTest(PluginTest):
             scoring.evaluate_reviewed({"criteria": criteria}, checks,
                                       {**verdict, "advisory_scores": {}, "findings": []}, BRIEF)
 
+    def test_metric_quality_score_gates_retention_with_a_floor(self):
+        criteria = [criterion("acs", ac=["AC-1", "AC-2"]), criterion("coverage", "M", 3),
+                    criterion("complexity", "M", 1), criterion("design", "H")]
+        verdict = {"summary": "Review complete.", "reviewed_criteria": [c["id"] for c in criteria],
+                   "advisory_scores": {"design": {"score": 6, "reason": "Fits"}}, "findings": []}
+
+        def result(coverage, complexity, coverage_passed=True):
+            checks = [{"id": "acs", "passed": True}, {"id": "coverage", "passed": coverage_passed, "value": coverage},
+                      {"id": "complexity", "passed": True, "value": complexity, "score": 7}]
+            return scoring.evaluate_reviewed({"criteria": criteria}, checks, verdict, BRIEF)
+
+        good = result(10, 10)
+        self.assertTrue(good["retained"])
+        self.assertEqual((good["quality_score"], good["metric_share"]), (7.0, 0.8))
+        self.assertEqual(result(8, 6)["quality_score"], 5.25)
+        self.assertTrue(result(8, 6)["retained"])
+        self.assertFalse(result(6, 10)["retained"])  # 4.9 is below the bar
+        low = result(10, 2)  # weighted 5.6, but one metric is under the floor
+        self.assertFalse(low["retained"])
+        self.assertEqual(low["quality_below_floor"], ["complexity"])
+        self.assertEqual(result(10, 2.9)["quality_below_floor"], [])
+        self.assertFalse(result(10, 10, coverage_passed=False)["retained"])  # a metric that could not run fails
+        self.assertFalse(result("10", 10)["retained"])  # and only a number counts
+
+    def test_metric_checks_print_their_value_and_the_runner_scores_it(self):
+        measured = criterion("coverage", "M", check=python_command("print('3 of 4 lines'); print(85)"),
+                             points={"0": 40, "4": 75, "7": 90})
+        silent = criterion("silent", "M", check=python_command("print('no number here')"))
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"]), measured, silent], version=3)
+        (Path(run["worktree"]) / "work.txt").write_text("x", encoding="utf-8")
+        scoring.attempt_done(run["id"], None, DOER_RECORD)
+        checks = {c["id"]: c for c in scoring.run_checks(run["id"], None)["checks"]}
+        self.assertEqual((checks["coverage"]["value"], checks["coverage"]["score"]), (85.0, 6.0))
+        self.assertFalse(checks["silent"]["passed"])
+        stored = state.read_json(scoring.packet_dir(run["id"], 1) / "checks.json", [])
+        self.assertIn("last output line", next(c for c in stored if c["id"] == "silent")["error"])
+
     def test_review_is_required_and_one_correction_is_allowed(self):
         run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"]), criterion("quality", "H")],
                              version=3)
@@ -804,6 +843,25 @@ class BriefTest(unittest.TestCase):
 
 
 class RubricTest(PluginTest):
+    def test_metric_criteria_map_a_measured_value_through_monotonic_points(self):
+        def errors(*criteria, legacy=False):
+            return "\n".join(rubric.validate({"criteria": list(criteria)}, "code", human_assessment=not legacy))
+        self.assertIn("needs 'points'", errors({**criterion("m", "M"), "points": None}))
+        self.assertIn("strictly increase or strictly decrease",
+                      errors(criterion("m", "M", points={"0": 10, "4": 30, "7": 20})))
+        self.assertIn("only M criteria have 'points'", errors(criterion("a", points={"0": 0, "7": 1})))
+        self.assertIn("not supported in legacy runs", errors(criterion("m", "M"), legacy=True))
+        self.assertEqual(errors(criterion("m", "M", points={"0": 30, "4": 15, "7": 5})), "")
+        lower_is_better = {"0": 30, "4": 15, "7": 5}
+        self.assertEqual([rubric.metric_score(lower_is_better, v) for v in (40, 30, 10, 5, 2)],
+                         [0.0, 0.0, 5.5, 7.0, 7.0])
+        self.assertEqual(rubric.metric_score({"0": 40, "4": 75, "7": 90}, 80), 5.0)
+        self.assertIn("metric_share_warning",
+                      rubric.metric_share_note([criterion("m", "M", 3), criterion("h", "H", 2)]))
+        self.assertEqual(rubric.metric_share_note([criterion("m", "M", 7), criterion("h", "H", 3),
+                                                   criterion("gate", "A", 5)]),
+                         {"metric_share": 0.7, "metric_share_target": 0.7})
+
     def test_new_rubric_rejects_model_judgment_and_instant_fail(self):
         criteria = [criterion("review", "D", ac=["AC-1"]), criterion("checks", gate="instant")]
         errors = "\n".join(rubric.validate({"criteria": criteria}, "code", ["AC-1"], human_assessment=True))

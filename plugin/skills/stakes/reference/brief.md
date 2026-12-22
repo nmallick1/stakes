@@ -10,11 +10,18 @@ the rubric's task criteria, the plan, and the scoring packet. `raw.md` keeps the
   that maps to at least one acceptance criterion. The script checks the mapping.
 - **Propose what a senior practitioner would add** for this particular task and profession,
   including relevant risks, edge cases and verification. Mark these `(added)`; the user may
-  reject them.
+  reject them. Choices the user didn't make, such as a format, naming or ordering, are `(added)`
+  criteria or assumptions too, so the user sees them.
 - **Every acceptance criterion is testable**: a condition someone can check, plus `Verify:` saying
   how. Words like fast, robust, secure, simple, user-friendly need a number or a concrete test.
+- **Claims in the request are leads, not facts.** Numbers, causes and outcomes the user states
+  ("cut it in half", "this caused the outage") get confirmed against real data. Ask what else
+  changed at the same time that could explain them.
+- **Ask for what only the user can give.** If an acceptance criterion depends on the user's input
+  (a takeaway, a number, an approver, a sample), make it an open question; don't assume it.
 - **Conflicts and impossibilities are the user's call.** Write them as `(blocking)` open questions
-  with the options and trade-offs. Non-blocking unknowns become assumptions.
+  with the options and trade-offs. Say what the deliverable is under each option and keep every
+  acceptance criterion true for each. Non-blocking unknowns become assumptions.
 
 ## Format
 
@@ -40,7 +47,7 @@ The section names and line forms below are checked by `STAKES check-brief`.
 - AC-1: <measurable condition>. Verify: <test name, command, or section check>
 - AC-2: <...>. Verify: <...>
 - AC-3: <...>. Verify: <...>
-- AC-4 (added): <what a senior engineer would add>. Verify: <...>
+- AC-4 (added): <what a senior practitioner would add>. Verify: <...>
 
 ## Quality bar
 - Quality / reusability / simplicity / robustness / scalability / maintainability: what each means
@@ -59,14 +66,17 @@ The section names and line forms below are checked by `STAKES check-brief`.
 
 ## Then
 
-1. Start the intake, write `brief.md`, and run `STAKES check-brief --run <id>`; fix structural
-   errors. Unanswered blocking questions must be resolved with **Pending user responses** before
-   the brief can pass its checks.
-2. A `reviewer` with the role "blind spots" compares `raw.md` with `brief.md`: anything dropped,
-   anything weakened, anything a senior engineer would add.
-3. Resolve blocking questions, rerun the check, then run `STAKES present-brief --run <id>`, show the complete brief,
-   then list the proposed `(added)` items separately under "Beyond what you asked", each with why
-   it is worth doing, before choosing a profile, rubric or plan, and wait for a normal reply.
-4. Interpret their reply in context. Only after clear approval, `STAKES confirm-brief --run <id>`;
-   on requested changes, present the revised brief and wait again. Once attempts start the brief is
-   fixed; a changed requirement needs a new run, so scores stay comparable.
+1. Read `STAKES memory-show --run <id>` for lessons that apply, then write the draft to
+   `paths.brief` and run `STAKES check-brief --run <id>`. Fix structural errors.
+2. Have a `reviewer` with the role "blind spots" compare `paths.raw` with the brief: anything
+   dropped, anything weakened, anything a senior practitioner would add.
+3. Resolve blocking questions through the skill's **Pending user responses**, since the brief
+   cannot pass its checks while any is unanswered, and rerun the check.
+4. Run `STAKES present-brief --run <id>` and show the complete brief. Then list the proposed
+   `(added)` items under "Beyond the request" by ID, each with a one-line reason; the brief above
+   already has their full text. Speak only to what has been decided: no profile is chosen yet, and
+   tool limitations belong in the handoff unless they change what the user decides now. Wait for
+   a normal reply before choosing a profile, rubric or plan.
+5. Read the reply in context. Only after clear approval, run `STAKES confirm-brief --run <id>`; on
+   requested changes, present the revised brief and wait again. Once attempts start the brief is
+   fixed, so scores stay comparable; a changed requirement needs a new run.

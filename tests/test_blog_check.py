@@ -266,6 +266,72 @@ class BlogCheckTest(unittest.TestCase):
         self.assertEqual(run(folder / "missing.md")[0], 2)
         self.assertEqual(run(good, "--min-minutes", "9", "--max-minutes", "8")[0], 2)
 
+    def test_metrics_measure_ai_patterns_and_rhythm_from_counts(self):
+        good = blog_check.measure(blog_check.parse(GOOD_POST))
+        self.assertEqual(set(good["values"]), set(blog_check.METRICS))
+        self.assertTrue(all(v is not None for v in good["values"].values()), good)
+        sloppy = GOOD_POST.replace("Plans drift. That's fine.",
+                                   "Plans drift, highlighting the intricate interplay of priorities \u2014 a palpable "
+                                   "testament to the evolving landscape of collaboration, fostering alignment.")
+        worse = blog_check.measure(blog_check.parse(sloppy))
+        self.assertGreater(worse["values"]["ai-pattern-density"], good["values"]["ai-pattern-density"])
+        for key in ("ai_phrases", "marker_words", "em_dashes"):
+            self.assertGreater(worse["counts"][key], good["counts"][key], key)
+        monotone = "# A post\n\n" + "\n\n".join(["The team shipped the new build to staging on time today."] * 40)
+        self.assertEqual(blog_check.measure(blog_check.parse(monotone))["values"]["sentence-variation"], 0.0)
+        self.assertIsNone(blog_check.measure(blog_check.parse("# Short\n\nToo short to measure."))
+                          ["values"]["ai-pattern-density"])
+
+    def test_human_likeness_reports_human_and_ai_percent_from_calibrated_signals(self):
+        good = blog_check.measure(blog_check.parse(GOOD_POST))
+        self.assertEqual(good["values"]["human-likeness"], good["human_likeness"]["human_percent"])
+        self.assertGreaterEqual(good["values"]["human-likeness"], 80)
+        self.assertEqual(good["human_likeness"]["human_percent"] + good["human_likeness"]["ai_percent"], 100)
+        self.assertEqual(set(good["human_likeness"]["signals"]), set(blog_check.HUMAN_SIGNALS))
+        tells = (" It's a testament to the intricate interplay of pivotal priorities \u2014 a palpable, "
+                 "vibrant tapestry \u2014 that underscores the evolving landscape.")
+        sloppy = GOOD_POST.replace("Plans drift. That's fine.", "Plans drift." + tells * 6)
+        worse = blog_check.measure(blog_check.parse(sloppy))["human_likeness"]
+        self.assertLess(worse["human_percent"], good["human_likeness"]["human_percent"] - 20)
+        self.assertEqual(blog_check.interpolate(((3.0, 1.0), (5.0, 0.5), (8.0, 0.0)), 4.0), 0.75)
+        self.assertEqual(blog_check.interpolate(((3.0, 1.0), (8.0, 0.0)), 20), 0.0)
+
+    def test_emoji_overuse_and_heavy_em_dashes_lower_human_likeness_but_human_rates_do_not(self):
+        def counts_and_density(text):
+            measured = blog_check.measure(blog_check.parse(text))
+            return measured["counts"], measured["values"]["ai-pattern-density"]
+        base_counts, base = counts_and_density(GOOD_POST)
+        two = GOOD_POST.replace("Just words.", "Just words. \U0001F60A\U0001F389")
+        self.assertEqual(counts_and_density(two)[0]["excess_emoji"], 0)
+        heavy = two.replace("Plans drift.", "Plans drift. \U0001F680\U0001F525\U0001F4A1\u2728").replace(
+            "## Sharing the draft early", "## Sharing the draft early \U0001F680")
+        counts, density = counts_and_density(heavy)
+        self.assertEqual(counts["excess_emoji"], 5)  # 6 emoji is 4 beyond the allowance of 2, plus 1 in a heading
+        self.assertEqual(counts["decorative_symbols"], base_counts["decorative_symbols"] + 1)  # the sparkle
+        self.assertGreater(density, base)
+        few = GOOD_POST.replace("Plans drift. That's fine.", "Plans drift \u2014 that's fine \u2014 really.")
+        self.assertEqual(counts_and_density(few)[1], base)  # within the human rate of em dashes
+        many = GOOD_POST.replace("Plans drift. That's fine.", "Plans drift \u2014 a \u2014 b. " * 4)
+        self.assertGreater(counts_and_density(many)[1], base)
+
+    def test_metric_cli_prints_the_value_last_and_fails_when_too_short(self):
+        folder = Path(__file__).resolve().parent / "_blog_metric_cli"
+        folder.mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, folder, True)
+        good, short = folder / "good.md", folder / "short.md"
+        good.write_text(GOOD_POST, encoding="utf-8")
+        short.write_text("# Short\n\nNot enough words.\n", encoding="utf-8")
+        for path, expected in ((good, 0), (short, 1)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = blog_check.main([str(path), "--metric", "readability"])
+            self.assertEqual(code, expected)
+            last = out.getvalue().strip().splitlines()[-1]
+            if expected == 0:
+                self.assertEqual(float(last), blog_check.measure(blog_check.parse(GOOD_POST))["values"]["readability"])
+            else:
+                self.assertIn("too short", last)
+
 
 if __name__ == "__main__":
     unittest.main()

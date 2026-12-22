@@ -3,6 +3,7 @@
 A criterion is scored 0-7 (7 best) and declares how it is measured:
     A  code check decides it (exit code 0 = pass)
     B  code checks structured facts in the deliverable
+    M  code measures quality: the check prints a number, mapped to 0-7 through the criterion's `points`
     H  contextual criterion: human assessment in v2, advisory review in v3
     C/D  legacy evaluator-judged criteria
 """
@@ -17,16 +18,63 @@ import proctree
 import state
 from brief import acceptance_ids, brief_path, digest, verify_plan
 
-LEVELS = ("A", "B", "C", "D", "H")
-CODE_LEVELS = ("A", "B")
+LEVELS = ("A", "B", "C", "D", "H", "M")
+GATE_LEVELS = ("A", "B")  # pass/fail completeness checks
+CODE_LEVELS = ("A", "B", "M")  # decided by a command, never by judgment
 GATES = ("hard", "instant")
 MIN_CODE_SHARE = {"code": 0.6, "document": 0.4}
+TARGET_METRIC_SHARE = 0.7  # of the quality weight (M + H), the share measured by math
 REPO_SPECIFIC = ("check", "timeout")  # not carried into a saved rubric
 
 
 def code_share(criteria: list[dict]) -> float:
     total = sum(c["weight"] for c in criteria)
     return sum(c["weight"] for c in criteria if c["level"] in CODE_LEVELS) / total if total else 0.0
+
+
+def metric_share(criteria: list[dict]) -> float | None:
+    """Share of the quality weight (M and H criteria) that is measured by math, or None without either."""
+    quality = [c for c in criteria if c.get("level") in ("M", "H")]
+    total = sum(c["weight"] for c in quality)
+    return sum(c["weight"] for c in quality if c["level"] == "M") / total if total else None
+
+
+def metric_share_note(criteria: list[dict]) -> dict:
+    """The rubric's math-measured quality share and, below the target, a warning to show the user."""
+    share = metric_share(criteria)
+    note: dict = {"metric_share": None if share is None else round(share, 2),
+                  "metric_share_target": TARGET_METRIC_SHARE}
+    if share is not None and share < TARGET_METRIC_SHARE:
+        note["metric_share_warning"] = (
+            f"only {share:.0%} of the quality weight is measured by math (target "
+            f"{TARGET_METRIC_SHARE:.0%}); look for more domain metrics, or tell the user why the rest needs judgment")
+    return note
+
+
+def points_errors(points: object) -> list[str]:
+    """`points` maps scores ('0'..'7', at least '0' and '7') to measured values, monotonic in one direction."""
+    if not isinstance(points, dict) or not {"0", "7"} <= set(points) or not set(points) <= {str(n) for n in range(8)}:
+        return ["level M needs 'points' mapping scores '0' and '7' (and optionally others) to measured values"]
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in points.values()):
+        return ["'points' values must be numbers"]
+    values = [points[k] for k in sorted(points, key=int)]
+    pairs = list(zip(values, values[1:]))
+    if not (all(a < b for a, b in pairs) or all(a > b for a, b in pairs)):
+        return ["'points' values must strictly increase or strictly decrease from score 0 to 7"]
+    return []
+
+
+def metric_score(points: dict, value: float) -> float:
+    """Piecewise-linear score 0-7 for a measured value; values beyond the ends are clamped."""
+    anchors = sorted(((float(v), int(k)) for k, v in points.items()))
+    if value <= anchors[0][0]:
+        return float(anchors[0][1])
+    if value >= anchors[-1][0]:
+        return float(anchors[-1][1])
+    for (x0, s0), (x1, s1) in zip(anchors, anchors[1:]):
+        if x0 <= value <= x1:
+            return round(s0 + (s1 - s0) * (value - x0) / (x1 - x0), 2)
+    raise AssertionError("unreachable")
 
 
 def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None,
@@ -57,6 +105,12 @@ def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None,
             errors.append(f"{where}: use H for contextual review, not an LLM judgment gate")
         elif not human_assessment and level == "H":
             errors.append(f"{where}: H requires the human-assessment workflow")
+        elif not human_assessment and level == "M":
+            errors.append(f"{where}: M is not supported in legacy runs")
+        if level == "M":
+            errors += [f"{where}: {e}" for e in points_errors(c.get("points"))]
+        elif "points" in c:
+            errors.append(f"{where}: only M criteria have 'points'")
         weight = c.get("weight")
         if not isinstance(weight, (int, float)) or isinstance(weight, bool) or weight <= 0:
             errors.append(f"{where}: weight must be a positive number")
@@ -66,14 +120,14 @@ def validate(rubric: dict, work_type: str, ac_ids: list[str] | None = None,
         if level in CODE_LEVELS and not str(c.get("check", "")).strip():
             errors.append(f"{where}: level {level} needs a 'check' command")
         if level not in CODE_LEVELS and c.get("check"):
-            errors.append(f"{where}: only A/B criteria run checks")
+            errors.append(f"{where}: only A/B/M criteria run checks")
         timeout = c.get("timeout")
         if timeout is not None and (not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
                                     or timeout <= 0):
             errors.append(f"{where}: timeout must be a positive number of seconds")
         if level in ("C", "D", "H") and len(str(c.get("reason", "")).strip()) < 20:
             errors.append(f"{where}: level {level} needs a 'reason' why code cannot measure it")
-        if c.get("gate") is not None and (c["gate"] not in GATES or level not in CODE_LEVELS):
+        if c.get("gate") is not None and (c["gate"] not in GATES or level not in GATE_LEVELS):
             errors.append(f"{where}: gate must be 'hard' or 'instant' and only on A/B criteria")
         if human_assessment and c.get("gate") == "instant":
             errors.append(f"{where}: instant gates are not supported; allow one correction attempt")
