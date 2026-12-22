@@ -2,18 +2,21 @@
 
 Usage:
     python blog_check.py <post.md> [--check NAME ...] [--min-minutes 5] [--max-minutes 8] [--wpm 238]
+                         [--min-readability 50]
     python blog_check.py <post.md> --metric NAME
 
-Checks (all run unless --check selects some). The shipped rubric gates only on reading-time and
-visuals, the writer's explicit requirements. The others are a writer's lint: their fixed limits
-flag most published human posts too, so treat a finding as a prompt to reread, not a rule.
+Checks (all run unless --check selects some). The shipped rubric gates only on reading-time, visuals
+and readability, the writer's explicit requirements. The others are a writer's lint: their fixed
+limits flag most published human posts too, so treat a finding as a prompt to reread, not a rule.
     reading-time     prose words fit the target reading time
     ai-punctuation   no em dashes, en dashes only in numeric ranges, few emoji, no decorative
-                     characters, sentence-case headings, bold used sparingly
+                     characters (an arrow in a menu path such as "Settings → General" is fine),
+                     sentence-case headings, bold used sparingly
     ai-phrases       no researched AI-tell words or phrases; hedges and word triads kept rare
     text-walls       no paragraph longer than the sentence or word limit
     visuals          enough images or diagrams for the length, each with a text alternative
     sentence-rhythm  sentence length averages in range, varies, and has no very long sentence
+    readability      Flesch reading ease above --min-readability (default 50; aim for 60-70)
 
 Prints a JSON report. Exit code 0 when every selected check passes, 1 when any fails, 2 on usage
 errors.
@@ -27,7 +30,7 @@ prose words or 10 sentences):
     sentence-variation   standard deviation of sentence length divided by its mean
     nominalization-rate  -tion, -sion, -ment, -ness or -ity words per 1,000 prose words, each word
                          counted at most 3 times
-    readability          Flesch reading ease
+    readability          Flesch reading ease, counting each list item as a sentence
 Calibrated on 22 human blog posts from before 2022 (12 for tuning, 10 held out) and 18 LLM posts on
 the same topics: the median human post scored 97% human-typical and the median LLM post 60%, and
 20 of 22 human posts clear the shipped rubric's quality bar against 7 of 18 LLM posts. An LLM told
@@ -79,7 +82,9 @@ MAX_AVG_SENTENCE_WORDS = 22
 MIN_SENTENCE_STDEV = 4.0
 MAX_SENTENCE_WORDS = 35
 
-CHECKS = ("reading-time", "ai-punctuation", "ai-phrases", "text-walls", "visuals", "sentence-rhythm")
+CHECKS = ("reading-time", "ai-punctuation", "ai-phrases", "text-walls", "visuals", "sentence-rhythm", "readability")
+# Flesch (1948): aim for 60-70 (plain English); 50 is the rubric's minimum passing score.
+DEFAULT_MIN_READABILITY = 50.0
 METRICS = ("human-likeness", "ai-pattern-density", "sentence-variation", "nominalization-rate", "readability")
 MIN_METRIC_WORDS = 300  # below this the rates are too noisy to score
 MIN_METRIC_SENTENCES = 10
@@ -111,6 +116,9 @@ EN_DASH = "\u2013"
 DECORATIVE = set("\u2192\u2190\u2191\u2193\u2194\u21d2\u21d0\u21d4\u27f6\u27f5\u2794\u279c\u27a1"
                  "\u25b6\u25ba\u25c0\u25c4\u2022\u25e6\u25aa\u25ab\u25a0\u25a1\u25cf\u25cb\u25c6\u25c7"
                  "\u2605\u2606\u2713\u2714\u2717\u2718\u2726\u2727\u2728\u2756\u203b\u2705\u274c\u2b50")
+ARROWS = "\u2192\u21d2\u27f6\u2794\u279c\u27a1"
+# "Settings → General": an arrow between a word and a capitalized UI label is a menu path, not decoration.
+MENU_PATH_ARROW = re.compile(r"(?<=[\w)\]\"'\u201d\u2019])\s?[" + ARROWS + r"]\s?(?=[\"'\u201c\u2018]?[A-Z])")
 EMOJI_RANGES = ((0x1F000, 0x1FAFF), (0x2600, 0x27BF), (0x2B00, 0x2BFF), (0x2300, 0x23FF))
 EMOJI_MODIFIERS = {0x200D, 0xFE0E, 0xFE0F, *range(0x1F3FB, 0x1F400)}
 
@@ -334,6 +342,12 @@ def is_emoji(char: str) -> bool:
     return code not in EMOJI_MODIFIERS and any(lo <= code <= hi for lo, hi in EMOJI_RANGES)
 
 
+def decorative_offsets(text: str) -> list[int]:
+    """Offsets of decorative characters in `text`, skipping arrows in menu paths."""
+    menu = {m.start() + i for m in MENU_PATH_ARROW.finditer(text) for i, c in enumerate(m.group(0)) if c in ARROWS}
+    return [i for i, char in enumerate(text) if char in DECORATIVE and i not in menu]
+
+
 def check_reading_time(post: Post, settings: dict) -> tuple[str, list[dict]]:
     minutes = post.words / settings["wpm"]
     low, high = settings["min_minutes"], settings["max_minutes"]
@@ -357,10 +371,11 @@ def check_ai_punctuation(post: Post, settings: dict) -> tuple[str, list[dict]]:
         for match in re.finditer(EN_DASH, text):
             if not re.search(r"\d\s?$", text[:match.start()]) or not re.match(r"\s?\d", text[match.end():]):
                 findings.append(finding(block.line_at(match.start()), "en dash outside a numeric range"))
+        decorative = set(decorative_offsets(text))
         for offset, char in enumerate(text):
-            if char in DECORATIVE:
+            if offset in decorative:
                 findings.append(finding(block.line_at(offset), f"decorative character U+{ord(char):04X} {char!r}"))
-            elif is_emoji(char):
+            elif is_emoji(char) and char not in DECORATIVE:
                 emoji.append(block.line_at(offset))
                 if block.kind == "heading":
                     findings.append(finding(block.line_at(offset), "emoji in a heading"))
@@ -491,6 +506,8 @@ def measure(post: Post) -> dict:
     prose = [b for b in post.prose if b.kind != "item"]
     found = [s for block in prose for _, s in sentences(block)]
     lengths = [len(WORD.findall(s)) for s in found]
+    # Readability counts list items as sentences, since its word count includes them.
+    read_sentences = sum(len(sentences(block)) for block in post.prose)
     words = [w for block in post.prose for w in WORD.findall(block.text)]
     text = "\n".join(block.text for block in post.blocks)
     emoji = [block for block in post.blocks for char in block.text if is_emoji(char) and char not in DECORATIVE]
@@ -498,7 +515,7 @@ def measure(post: Post) -> dict:
         "ai_phrases": sum(len(p.findall(text)) for _, p, _ in COMPILED_PHRASES),
         "marker_words": len(MARKER_WORDS.findall(text)),
         "em_dashes": len(re.findall(EM_DASH + r"|(?<=\s)--(?=\s)", text)),
-        "decorative_symbols": sum(1 for char in text if char in DECORATIVE),
+        "decorative_symbols": sum(len(decorative_offsets(block.text)) for block in post.blocks),
         # beyond the post's allowance, plus every emoji in a heading
         "excess_emoji": max(0, len(emoji) - MAX_EMOJIS) + sum(1 for block in emoji if block.kind == "heading"),
         "nominalizations": sum(min(n, NOMINALIZATION_CAP) for n in collections.Counter(
@@ -514,8 +531,9 @@ def measure(post: Post) -> dict:
                                        + counts["decorative_symbols"] + counts["excess_emoji"]),
         "sentence-variation": round(statistics.pstdev(lengths) / mean, 3) if enough and mean else None,
         "nominalization-rate": per_1000(counts["nominalizations"]),
-        "readability": (round(206.835 - 1.015 * len(words) / len(lengths)
-                              - 84.6 * sum(syllables(w) for w in words) / len(words), 1) if enough else None),
+        "readability": (round(206.835 - 1.015 * len(words) / read_sentences
+                              - 84.6 * sum(syllables(w) for w in words) / len(words), 1)
+                        if len(words) >= MIN_METRIC_WORDS and read_sentences >= MIN_METRIC_SENTENCES else None),
     }
     likeness = human_likeness(values)
     values["human-likeness"] = likeness["human_percent"] if likeness else None
@@ -523,16 +541,31 @@ def measure(post: Post) -> dict:
             "human_likeness": likeness}
 
 
+def check_readability(post: Post, settings: dict) -> tuple[str, list[dict]]:
+    value = measure(post)["values"]["readability"]
+    floor = settings["min_readability"]
+    if value is None:
+        return "too short to measure", [finding(None, f"needs {MIN_METRIC_WORDS}+ prose words and "
+                                                      f"{MIN_METRIC_SENTENCES}+ sentences to score readability")]
+    summary = f"Flesch reading ease {value:g} (must be above {floor:g})"
+    if value <= floor:
+        return summary, [finding(None, "hard to read: use shorter sentences and plainer words, and split "
+                                       "sentences joined by a comma")]
+    return summary, []
+
+
 RUNNERS = {"reading-time": check_reading_time, "ai-punctuation": check_ai_punctuation,
            "ai-phrases": check_ai_phrases, "text-walls": check_text_walls, "visuals": check_visuals,
-           "sentence-rhythm": check_sentence_rhythm}
+           "sentence-rhythm": check_sentence_rhythm, "readability": check_readability}
 
 
 def check_text(markdown: str, checks: list[str] | None = None, *, wpm: float = DEFAULT_WPM,
-               min_minutes: float = DEFAULT_MIN_MINUTES, max_minutes: float = DEFAULT_MAX_MINUTES) -> dict:
+               min_minutes: float = DEFAULT_MIN_MINUTES, max_minutes: float = DEFAULT_MAX_MINUTES,
+               min_readability: float = DEFAULT_MIN_READABILITY) -> dict:
     """Run the selected checks (all by default) and return the report."""
     post = parse(markdown)
-    settings = {"wpm": wpm, "min_minutes": min_minutes, "max_minutes": max_minutes}
+    settings = {"wpm": wpm, "min_minutes": min_minutes, "max_minutes": max_minutes,
+                "min_readability": min_readability}
     results = []
     for name in [c for c in CHECKS if c in (checks or CHECKS)]:
         summary, findings = RUNNERS[name](post, settings)
@@ -549,6 +582,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-minutes", type=float, default=DEFAULT_MIN_MINUTES)
     parser.add_argument("--max-minutes", type=float, default=DEFAULT_MAX_MINUTES)
     parser.add_argument("--wpm", type=float, default=DEFAULT_WPM, help="reading rate in words per minute")
+    parser.add_argument("--min-readability", type=float, default=DEFAULT_MIN_READABILITY,
+                        help="readability passes only above this Flesch reading ease")
     parser.add_argument("--metric", choices=METRICS,
                         help="print this metric's counts, then its value alone on the last line (exit 1 if the "
                              "post is too short to measure)")
@@ -574,7 +609,8 @@ def main(argv: list[str] | None = None) -> int:
         print(value)
         return 0
     report = {"file": str(args.post), **check_text(markdown, args.check, wpm=args.wpm,
-                                                   min_minutes=args.min_minutes, max_minutes=args.max_minutes)}
+                                                   min_minutes=args.min_minutes, max_minutes=args.max_minutes,
+                                                   min_readability=args.min_readability)}
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 

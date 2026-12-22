@@ -25,6 +25,10 @@ remembers. The reader should feel a person talking to them, because a person is.
   and keeps paragraphs to 5 sentences or fewer
   ([GOV.UK](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/writing-guidelines/clear-language/)),
   a good default rather than a hard limit.
+- **Readable prose.** Aim for 60 to 70 or higher on Flesch reading ease; above 50 is the minimum
+  to pass ([Flesch 1948](https://doi.org/10.1037/h0057532); 60 to 70 is plain English). Long words
+  and long sentences pull it down. Swap jargon for everyday words where a plain one exists ("set up"
+  for "configure", "go to" for "navigate to"), and split sentences joined only by a comma.
 - **Length.** 5 to 8 minutes of reading at 238 words per minute, the average silent reading rate
   for English non-fiction ([Brysbaert 2019](https://osf.io/preprints/psyarxiv/xynwg)): about 1,190
   to 1,900 words. Medium found 7-minute posts captured the most reading time
@@ -96,7 +100,8 @@ generic writing ([Wikipedia](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI
 - Run the skill's `scripts/blog_check.py` on the post as a lint, and reread every sentence it flags. Fix a
   real tell by rewriting the sentence, not by swapping in a synonym that keeps the pattern; a long
   sentence or paragraph that reads well can stay, since published human writers trip these limits
-  too. Then run `--metric human-likeness`, which reports how human-typical the style is in percent;
-  the rubric scores that number, not the lint. Then read the post aloud.
+  too. Then run `--check readability`, which must pass (above 50), and `--metric human-likeness`,
+  which reports how human-typical the style is in percent; the rubric gates on readability and scores
+  human-likeness, not the lint. Then read the post aloud.
 
 Apply [professional-baseline.md](../reference/professional-baseline.md) in full.

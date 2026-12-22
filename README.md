@@ -39,7 +39,8 @@ what to do with the result; Stakes won't push, open a PR or merge.
 Quality is measured, not just asserted. Pass/fail checks show the work is complete. Metric checks
 score how good it is with math anyone can rerun: for code, how much of the change the tests run
 and the complexity, duplication and warnings it adds; for blog posts, what percentage of the
-writing style is human-typical versus AI-typical, and readability. An attempt needs a quality score of at
+writing style is human-typical versus AI-typical. A blog post must score above 50 on Flesch reading
+ease to pass, with 60-70 as the target for plain English. An attempt needs a quality score of at
 least 5 out of 7 to be kept. Stakes aims for 70% of the quality bar to come from these numbers and
 tells you when a rubric falls short. The evaluator watches for gamed numbers, such as deleted tests.
 

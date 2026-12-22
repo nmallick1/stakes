@@ -22,7 +22,7 @@
       ]
     },
     {
-      "id": "human-likeness", "title": "Reads as human-typical style: % of calibrated human-writing signals, AI-tell density, sentence variation and nominalization (blog_check --metric human-likeness)", "level": "M", "weight": 15,
+      "id": "human-likeness", "title": "Reads as human-typical style: % of calibrated human-writing signals, AI-tell density, sentence variation and nominalization (blog_check --metric human-likeness)", "level": "M", "weight": 19,
       "points": {"0": 40, "4": 60, "7": 80},
       "anchors": {"0": "40% human-typical or less (60% or more AI-typical), where most unedited LLM posts land",
                   "4": "60% human-typical",
@@ -35,11 +35,9 @@
       ]
     },
     {
-      "id": "readability", "title": "Easy to read: Flesch reading ease (blog_check --metric readability)", "level": "M", "weight": 4,
-      "points": {"0": 30, "4": 45, "7": 60},
-      "anchors": {"0": "30 or below: hard, academic prose",
-                  "4": "45",
-                  "7": "60 or above: plain English"},
+      "id": "readability", "title": "Readable prose: Flesch reading ease above 50 (blog_check readability)", "level": "A", "weight": 2, "gate": "hard",
+      "anchors": {"0": "blog_check readability fails: Flesch reading ease is 50 or below (each list item counts as a sentence), or the post is too short to score",
+                  "7": "aim for 60-70 or higher (plain English); above 50 is the minimum passing score"},
       "sources": [
         {"title": "A new readability yardstick (Flesch, 1948)", "url": "https://doi.org/10.1037/h0057532", "accessed": "2026-12-21"},
         {"title": "Flesch\u2013Kincaid readability tests", "url": "https://en.wikipedia.org/wiki/Flesch%E2%80%93Kincaid_readability_tests", "accessed": "2026-12-21"}

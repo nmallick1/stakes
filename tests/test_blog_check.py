@@ -176,6 +176,29 @@ class BlogCheckTest(unittest.TestCase):
         self.assertIn("em dash", found)
         self.assertIn("decorative character U+2192", found)
 
+    def test_arrows_in_menu_paths_are_not_decorative(self):
+        menu = replace_once("Plans drift.", "Go to Settings \u2192 General, then Build + configure \u2192 Plugins.")
+        self.assertTrue(check(menu, "ai-punctuation")["passed"], messages(menu, "ai-punctuation"))
+        base = blog_check.measure(blog_check.parse(GOOD_POST))["counts"]["decorative_symbols"]
+        self.assertEqual(blog_check.measure(blog_check.parse(menu))["counts"]["decorative_symbols"], base)
+        bullet = GOOD_POST + "\n\n\u2192 Plans drift.\n"
+        self.assertIn("decorative character U+2192", messages(bullet, "ai-punctuation"))
+
+    def test_readability_counts_list_items_as_sentences_and_gates_above_50(self):
+        paragraph = "# Post\n\n" + " ".join(["We ship small changes every day and the team reviews each one."] * 30)
+        items = "# Post\n\n" + "\n".join(["- We ship small changes every day and the team reviews each one"] * 30)
+        value = lambda text: blog_check.measure(blog_check.parse(text))["values"]["readability"]
+        self.assertAlmostEqual(value(items), value(paragraph), delta=0.5)
+        self.assertTrue(check(GOOD_POST, "readability")["passed"])
+        self.assertIn("hard to read", messages(
+            "# Post\n\n" + " ".join(["Organizational infrastructure modernization necessitates comprehensive "
+                                     "operational standardization across heterogeneous environments."] * 30),
+            "readability"))
+        dense = "# Post\n\n" + " ".join(["Organizational infrastructure modernization necessitates comprehensive "
+                                         "operational standardization across heterogeneous environments."] * 30)
+        self.assertIn("hard to read", messages(dense, "readability"))
+        self.assertIn("needs 300+ prose words", messages("# Short\n\nToo short.", "readability"))
+
     def test_en_dash_is_allowed_only_in_numeric_ranges(self):
         self.assertTrue(check(replace_once("it takes ten minutes.", "it takes 10\u201315 minutes."),
                               "ai-punctuation")["passed"])
