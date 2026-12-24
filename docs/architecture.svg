@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1740" viewBox="0 0 1600 1740" role="img" aria-labelledby="title description" font-family="Segoe UI, Arial, sans-serif">
   <title id="title">Stakes architecture and work flow</title>
-  <desc id="description">The user confirms a task brief before a reusable professional profile and standards-based rubric are selected. The human approves a new rubric. A team of independent specialists reviews the plan before human approval. Checks are rehearsed and the rubric locked before the delivery worktree is created. Automated checks and independent reviewer findings feed the scorer for up to two attempts. The user sees the verdict, disputed findings, and can supply feedback or restart at the original base. The lower section shows components and limitations.</desc>
+  <desc id="description">The main session routes the work to fresh subagents. A rubric author writes an internal brief and a standards-based rubric; the user approves the rubric, or sees it with the plan when saved criteria already fit. A doer on a performance improvement plan writes the plan, independent specialists review it until no material finding remains, and the user approves it. Checks are rehearsed and the rubric locked before the delivery worktree is created. Automated checks and independent reviewer findings feed the scorer for up to two attempts. The user sees the verdict, disputed findings, and can supply feedback or restart at the original base. The lower section shows components and limitations.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" viewBox="0 0 10 10"><path d="M0 0 L10 5 L0 10 Z" fill="#64748b"/></marker>
     <marker id="retry" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" viewBox="0 0 10 10"><path d="M0 0 L10 5 L0 10 Z" fill="#c56c19"/></marker>
@@ -24,7 +24,7 @@
   <text x="66" y="99" class="subtitle">One accountable professional · reviewed plan · measurable quality · human-controlled delivery</text>
 
   <text x="66" y="155" class="section">1 / Work flow for a new run</text>
-  <text x="66" y="180" class="small">Solid arrows show the sequence. You approve twice: the rubric, then the plan.</text>
+  <text x="66" y="180" class="small">Solid arrows show the sequence. You approve at most twice: the rubric, then the plan.</text>
 
   <!-- Intake -->
   <rect x="65" y="205" width="320" height="154" rx="14" class="card"/>
@@ -39,9 +39,9 @@
   <rect x="425" y="205" width="355" height="154" rx="14" class="card"/>
   <circle cx="454" cy="237" r="16" fill="#7047a3"/><text x="454" y="243" class="number">2</text>
   <text x="482" y="243" class="head">Rubric: approval 1</text>
-  <text x="448" y="275" class="body">A rubric author writes the brief</text>
-  <text x="448" y="299" class="body">and rubric from cited standards.</text>
-  <text x="448" y="323" class="body">You approve them together.</text>
+  <text x="448" y="275" class="body">A rubric author writes the rubric</text>
+  <text x="448" y="299" class="body">from cited standards. You approve</text>
+  <text x="448" y="323" class="body">how the work will be measured.</text>
   <path d="M780 280 H815" class="line"/>
 
   <!-- Review -->
@@ -135,7 +135,7 @@
 
   <rect x="590" y="958" width="420" height="152" rx="12" fill="#f6f0ff" stroke="#d7c6ec"/>
   <text x="612" y="991" class="head">Independent agents</text>
-  <text x="612" y="1019" class="body">Team: security, architecture, QA,</text>
+  <text x="612" y="1019" class="body">Reviewers sized to the task&#8217;s risk:</text>
   <text x="612" y="1043" class="body">blind spots, advocate and adversary.</text>
   <text x="612" y="1067" class="body">Rubric author + final evaluator.</text>
   <text x="612" y="1091" class="small">Doer on a PIP, on your model.</text>
@@ -146,7 +146,7 @@
   <text x="1112" y="1019" class="body">Guard blocks common publishing.</text>
   <text x="1112" y="1043" class="body">Prompt hook recalls pending responses.</text>
   <text x="1112" y="1067" class="body">Guardrail, not a sandbox.</text>
-  <text x="1112" y="1091" class="small">Confines evaluator and doer.</text>
+  <text x="1112" y="1091" class="small">Scoring hidden from the doer.</text>
   <path d="M1010 1034 H1085" class="line"/>
 
   <rect x="90" y="1164" width="420" height="176" rx="12" fill="#edf9f4" stroke="#b1dbc8"/>
@@ -155,7 +155,7 @@
   <text x="112" y="1249" class="body">Preflight, snapshots, checks and score</text>
   <text x="112" y="1273" class="body">List tampering for the evaluator</text>
   <text x="112" y="1301" class="small">Two attempts per run.</text>
-  <text x="112" y="1324" class="small">Legacy scoring is preserved.</text>
+  <text x="112" y="1324" class="small">Hidden checks run only at scoring.</text>
   <path d="M300 1110 V1159" class="line"/>
 
   <rect x="590" y="1164" width="420" height="176" rx="12" fill="#edf9f4" stroke="#b1dbc8"/>
@@ -185,7 +185,7 @@
   <text x="92" y="1566" class="body">approved it. User reviews and publishes all work.</text>
 
   <text x="580" y="1490" class="head">Measurement</text>
-  <text x="580" y="1518" class="body">A/B: automated checks of commands or facts.</text>
+  <text x="580" y="1518" class="body">A/B/M: pass/fail checks and metric scores.</text>
   <text x="580" y="1542" class="body">H: advisory ratings; concrete issues may block.</text>
   <text x="580" y="1566" class="body">Reviewer evidence is not verified by the scorer.</text>
 

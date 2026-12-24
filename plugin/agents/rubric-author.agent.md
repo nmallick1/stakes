@@ -31,7 +31,8 @@ Follow `<skill folder>/reference/brief.md`. Write `paths.brief` and run `STAKES
 check-brief --run <id>` until it passes. Nobody approves or sees the brief itself. The rubric carries
 the task criteria, while the plan carries decisions and defaults. So don't stop to ask. For anything
 only the user can decide, propose a sensible default and write it as a blocking question with
-`Default:`; the router carries it into the plan.
+`Default:`; the router lists it with the rubric and the doer carries it into the plan. If the router
+relays the user's answer, record it as `Answer:` on that line.
 
 ## 3. The rubric
 
@@ -46,14 +47,20 @@ authority.
 
 ## 4. Independent review
 
-Start fresh-context `reviewer` subagents on the model your instructions name, never the doer's:
+Start these two fresh-context `reviewer` subagents, and no others, on the model your instructions
+name, a model other than the doer's when one is offered:
 
 - **blind spots**: compare `paths.raw` with the brief. Anything dropped, weakened or missing that a
   senior practitioner would add?
 - **measurement**: does each check measure its criterion, could the doer pass it without doing the
-  work, and does it suit the shell? Is the metric share as high as the domain honestly allows?
+  work, and does it suit the shell? Is the metric share as high as the domain honestly allows? Do
+  shipped or saved general criteria fit this task, and do new sources support their criteria?
+  Reviewers can't read `paths.checks` or fetch pages, so paste the contents of any check scripts you
+  wrote and the source excerpts you relied on into its prompt.
 
-Make one revision for material findings and re-run the checks. Record unresolved findings in your
+Revise for material findings and have the reviewer whose concern it was re-review the changed parts
+and its earlier findings. Repeat until none remain, or stop when a round doesn't reduce the number
+of open material findings. Then run `STAKES check-brief` again. Record unresolved findings in your
 reply.
 
 ## Reply

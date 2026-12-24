@@ -33,7 +33,7 @@ From the repository you want Stakes to work in:
 /stakes help
 ```
 
-You approve twice, by replying in the chat:
+You approve at most twice, by replying in the chat:
 
 1. **The rubric**, which shows how the work will be measured. If you've approved the same general
    standards before, Stakes shows the rubric with the plan instead of asking for a separate approval.
@@ -52,23 +52,25 @@ score how good it is with math anyone can rerun: for code, how much of the chang
 and the complexity, duplication and warnings it adds; for blog posts, what percentage of the
 writing style is human-typical versus AI-typical. A blog post must score above 50 on Flesch reading
 ease to pass, with 60-70 as the target for plain English. An attempt needs a quality score of at
-least 5 out of 7 to be kept. Stakes aims for 70% of the quality bar to come from these numbers and
-tells you when a rubric falls short.
+least 5 out of 7 to be kept, with no single metric below 2. Stakes aims for 70% of the quality
+weight to come from these numbers and tells you when a rubric falls short.
 
-Stakes guards against gaming. The doer can't read how scores are computed or what the evaluator is
-told. Stakes lists every deleted or skipped test, removed assertion, suppressed warning and changed
-test or lint setting, and the evaluator rules on each one. It also looks for metric gains that
-don't improve the work and text aimed at the grader. Confirmed gaming fails the attempt.
+Stakes guards against gaming. Only the router, the rubric author and the evaluator can see how
+scores are computed. The doer, reviewers and any helper they start can't, nor see what the
+evaluator is told. Stakes lists every deleted or skipped test, removed assertion, suppressed warning
+and changed test or lint setting, and the evaluator rules on each one. It also looks for metric
+gains that don't improve the work and text aimed at the grader. Confirmed gaming fails the attempt.
 
 For code, Stakes works as a **Principal software engineer** by default: system design, performance
 at scale and production-ready code. Ready-to-use rubrics cover that profile and **Security engineer**.
 For blog posts there's a **Blog writer**: one idea per post, a first-person voice, real stories
 and screenshots, and a panel of judges who should mostly take it for human writing.
-Approve one once; later runs reuse it.
+Once you approve a rubric's general criteria, later runs of the same kind reuse them.
 
 Before planning, Stakes looks at how things work today: the code and the app's telemetry, not just
 the docs. After the work, it uses the result the way a user would. Then the evaluator has its own
-subagents try it again in an isolated environment. Only you can tell it to skip that.
+subagents try it again, in the environment you approved in the plan. Only you can tell it to skip
+that.
 
 Other integrations are in future scope.
 
@@ -85,9 +87,6 @@ Other integrations are in future scope.
   advisory. The complexity metric needs `pip install lizard`.
 - The doer, rubric author and evaluator start their own subagents, so your CLI has to allow nested
   subagents (in Copilot CLI, see `subagents.maxDepth`). If it can't, the run pauses and asks you.
-
-The `stakes/` Python package is the original prototype; you don't need it to use the plugin. See
-[docs/prototype.md](docs/prototype.md).
 
 ## License
 

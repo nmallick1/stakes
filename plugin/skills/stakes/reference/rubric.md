@@ -18,16 +18,16 @@ a UX research rubric for an attorney merely because both deliver documents.
   sources unchanged. Saved criteria carry no `check` command, because commands belong to one
   repository: write a `check` for this repository's toolchain for every A/B/M criterion.
 - **Not saved, but `builtin` is present:** Stakes ships general criteria for this profile. Copy
-  them unchanged as for a saved rubric, writing a `check` for every A/B/M criterion. Have a
-  `reviewer` confirm they fit this task. The user approves them the first time; Stakes saves them
-  after the rubric locks so later runs reuse them. For the shipped Blog writer rubric,
+  them unchanged as for a saved rubric, writing a `check` for every A/B/M criterion. The
+  measurement reviewer also confirms they fit this task. The user approves them the first time;
+  Stakes saves them after the rubric locks so later runs reuse them. For the shipped Blog writer rubric,
   write each check as `python "<skill folder>/scripts/blog_check.py" <post> --check <criterion id>`
   (A) or `--metric <criterion id>` (M). Shipped code metrics name their `code_metrics.py` command in
   the title; see section 4.
 - **Neither:** research and draft them for the selected profile from current, authoritative
-  sources (standards bodies, widely used engineering guides, the project's own conventions), then
-  have a `reviewer` check source validity, coverage and the measurement levels. The user approves
-  them the first time.
+  sources (standards bodies, widely used engineering guides, the project's own conventions). The
+  measurement reviewer also checks source validity and coverage. The user approves them the first
+  time.
 
 Each general criterion cites `sources` with title, https URL and the date you fetched it. Cover
 quality, completeness and the profession's responsibilities, including risks and blind spots
@@ -75,7 +75,8 @@ rerun rather than on a model's opinion.
   Use H when a criterion cannot be objectively measured and explain why in `reason` (20+
   characters). H ratings do not determine retention; the evaluator may identify a material,
   evidence-backed conflict.
-- Omit `gate`: every failed check already blocks retention and gets one correction attempt.
+- Don't add `gate` yourself: every failed check already blocks retention and gets one correction
+  attempt. Keep it when copying shipped or saved criteria that carry it.
 - Checks run in the worktree on the host, not in a sandbox; the user's plan approval covers
   running them. They must not
   change tracked files or publish: a check that changes tracked files (for example a formatter not in
@@ -92,8 +93,10 @@ rerun rather than on a model's opinion.
   `paths.checks`, never in the worktree or `private/`. Reference files through `STAKES_CHECKS` in
   each check command. Keep hidden scenarios in `paths.checks/hidden`; the doer and reviewers cannot
   read or change these protected files. Their contents are fingerprinted at preflight and lock, and
-  any later change stops scoring. Specify the checks in the rubric and plan, get independent review,
-  and test them against known-good and known-bad examples. If a check depends on a script not yet
+  any later change stops scoring. The doer can't run these checks; they run only at scoring.
+  Describe each custom check's intent in its criterion, give the measurement reviewer the script
+  contents in its prompt (reviewers can't read `paths.checks`), and test each script yourself
+  against known-good and known-bad examples. If a check depends on a script not yet
   present at the original base, disclose the expected preflight failure and verify the script after
   it is created; do not treat a missing script as a passing check.
 
@@ -113,8 +116,8 @@ worktree with `STAKES_BASE`:
   executable lines the tests run. Produce the Cobertura XML or LCOV report earlier in the same
   check, for example `pytest --cov --cov-report=xml -q; python ... diff-coverage --report coverage.xml`.
 - `... complexity`: highest cyclomatic complexity among functions the change added or made more
-  complex. Needs `pip install lizard`; if the user does not want it installed, ask before
-  replacing it.
+  complex. Needs `pip install lizard`; list the install in the plan's commands, where approving the
+  plan approves it.
 - `... duplication`: % of added code lines in a block of 10+ lines repeated elsewhere.
 - `... warnings -- <linter command>`: diagnostics on added lines only, for linters, type checkers
   and SAST tools that print `path:line` or `path(line,col)`.

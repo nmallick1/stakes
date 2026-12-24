@@ -1,6 +1,6 @@
 ---
 name: stakes
-description: This skill should be used only when the user types /stakes (new work, or help, list, resume, restart, delete, feedback, memory) or replies in the same conversation to a pending Stakes approval, question or pause. It hands the work to fresh subagents, a rubric author and a doer on a performance improvement plan, asks the user for two approvals (rubric, then plan), and has an independent evaluator judge at most two attempts. It never pushes, merges or opens PRs.
+description: This skill should be used only when the user types /stakes (new work, or help, list, resume, restart, delete, feedback, memory) or replies in the same conversation to a pending Stakes approval or question. It hands the work to fresh subagents, a rubric author and a doer on a performance improvement plan, asks the user to approve how the work will be measured and the plan, and has an independent evaluator judge at most two attempts. It never pushes, merges or opens PRs.
 argument-hint: "<the work> | help | list | list all | resume <id> | restart <id> | delete <id> | feedback <id> <lesson> | memory"
 ---
 
@@ -10,8 +10,8 @@ The user's request: **$ARGUMENTS** (if this shows a literal placeholder, use the
 
 ## Your role: the router
 
-If you are a Stakes subagent (rubric author, doer, reviewer or evaluator), this skill is not for
-you: stop reading it and follow your own agent instructions.
+If you are a Stakes subagent (rubric author, doer, reviewer or evaluator), this skill is not
+for you: stop reading it and follow your own agent instructions.
 
 You don't do the work. You start fresh subagents for each role, relay between them and the user,
 run the Stakes commands and report. This keeps the work grounded in the files and the user's
@@ -50,7 +50,7 @@ by hand: the runner fingerprints and locks its state, so hand edits make it refu
 | `delete <id>` | `STAKES delete --run <id>`. Removes the run record, private files and clean worktree. Refuses in-progress runs and worktrees with uncommitted changes. The Git branch, attempt tags and learned memory stay. |
 | `feedback <id> <lesson>` | `STAKES memory-add --source human --scope project --run <id> --lesson "<lesson>"`. Confirm it was saved and takes precedence over evaluator lessons. |
 | `memory` | `STAKES memory-show` and show it. |
-| a reply about a pending approval, question or pause | Follow **Replies**; no `/stakes` command is needed. |
+| a reply about a pending approval or question | Follow **Replies**; no `/stakes` command is needed. A paused run continues only with `/stakes resume <id>`. |
 | anything else | New work. Follow **The loop**. |
 
 Save the user's own words as human feedback, not your interpretation. Feedback applies to that
@@ -62,9 +62,9 @@ says so.
 Show this, filling in nothing:
 
 > **Stakes** gives your task to a professional on a performance improvement plan and has
-> independent agents judge the result. You approve the rubric, then the plan. Everything else runs
-> on its own, in a separate Git worktree. Stakes never pushes,
-> merges or opens a pull request.
+> independent agents judge the result. You approve how the work will be measured and the plan
+> (together, when criteria you approved before already fit). Everything else runs on its own, in a
+> separate Git worktree. Stakes never pushes, merges or opens a pull request.
 >
 > - `/stakes <the work>`: start a run
 > - `/stakes list` or `/stakes list all`: runs for this repository, or everywhere
@@ -105,20 +105,21 @@ neither set nor mark its own exam when the host lets you distinguish them.
 
 ## Approvals
 
-There are exactly two: the rubric, then the plan. The brief is internal and is never shown. The
-rubric author and the doer choose informed defaults and show them in the plan, so the user only has
-to say yes or change what they disagree with.
+There are at most two: the rubric, then the plan (one, when saved general criteria already fit).
+The brief is internal and is never shown. The rubric author and the doer choose informed defaults
+and show them in the plan, so the user only has to say yes or change what they disagree with.
 
 - Ask in a normal assistant message, then stop and wait for a normal reply. Don't use `ask_user`,
   `AskUserQuestion` or other structured-question tools; subagents never ask the user either. If
   the host allows only a question tool, pause and say so.
-- Show the absolute path and the complete content, then a short plain-language summary. Lead with
-  what needs the user's attention: items beyond the request, decisions made for them and risks.
-- **Rubric approval** (`present-rubric`): show the rubric, not `brief.md`. Say, "Here's how the work
+- Show the absolute path and the content, then a short plain-language summary. Lead with what needs
+  the user's attention: items beyond the request, decisions made for them and risks.
+- **Rubric approval** (`present-rubric`): show the rubric, not `brief.md`, as a table (criterion,
+  level, weight, how it is measured, sources) rather than raw JSON. Say, "Here's how the work
   will be measured." Summarize the criteria, how each is measured, the checks and the sources, and
-  the metric share it reports. Carry any blocking-question defaults into the plan's decisions.
+  the metric share it reports. List the brief's blocking questions with their defaults.
   When it returns `approval_needed: false`, don't ask for another rubric approval; show the rubric
-  alongside the plan.
+  and the blocking questions alongside the plan.
 - **Plan approval** (`present-plan`): show the plan. If the rubric needed no approval, show its
   criteria with the plan so task-specific measurements are visible. End with the plan's
   commands and the `commands_note` it returns, word for word.
@@ -128,10 +129,16 @@ to say yes or change what they disagree with.
 On the next message, run `STAKES show --run <id>` and read the reply in context, not by keywords:
 
 - **Approval:** `STAKES approve-rubric --run <id>` or `STAKES confirm-plan --run <id>`, and go on.
-- **Changes:** relay the user's own words to the agent that wrote the artifact, have it revise and
-  re-review, present again and wait. After three rounds still unresolved, pause with the reason.
-- **Answer to a question:** record the question, the user's own words and the decision in
-  `paths.journal`, run `STAKES resolve-question --run <id>`, and relay the answer to the doer.
+- **Changes:** relay the user's own words to the agent that wrote the artifact. It revises,
+  re-reviews only what changed materially, and you present again and wait. If the same points are
+  still open after two rounds, list them and ask the user how they want to settle them.
+- **Answer to a blocking question** (even inside an approval, such as "approved, but use X"): it
+  changes the brief, so treat it as a change, not an approval. Relay it to the rubric author, who
+  records the `Answer:`, and run `present-rubric` again. If the plan was already written, have the
+  doer update its decisions, then `present-plan`.
+- **Answer to a pending question** (`present-question`): record the question, the user's own words
+  and the decision in `paths.journal`, run `STAKES resolve-question --run <id>`, and relay the answer
+  to the doer.
 - **Reject or supersede:** record it, run `STAKES dismiss-pending --run <id>` (it approves nothing).
 - **Unrelated or ambiguous:** nothing is approved; handle it or ask what they meant.
 
@@ -161,27 +168,33 @@ and continue at `next`.
 5. **Prepare.** After `confirm-plan`: `STAKES preflight-checks --run <id>`. It rehearses the
    rubric's checks at the original base; expected failures are fine. If a check itself is broken
    (missing command, bad argument, timeout), send the output to the rubric author to fix the
-   command (criteria can't change), and repeat. Then `STAKES lock-rubric --run <id>` and, if the
-   rubric has general criteria, `STAKES save-rubric --run <id>`. The worktree in `paths.worktree`
+   command once (criteria can't change) and preflight again. If a check is still broken, pause with
+   the reason. Then `STAKES lock-rubric --run <id>` and, if the rubric has general criteria,
+   `STAKES save-rubric --run <id>`. The worktree in `paths.worktree`
    doesn't exist until `lock-rubric` creates it; preflight uses its own disposable copy. You don't
    enforce the plan's execution conditions yourself: the doer follows its plan and returns a
    question if a condition truly can't be met.
 6. **Attempt.** Tell the doer "The plan is approved; implement it in `<worktree>`." Follow
    [reference/attempts.md](reference/attempts.md) for checks, reviews, the evaluator and scoring.
-   On `continue`, give the doer the verdict's blocking findings and failed checks for one
-   correction.
-7. **Hand off.** Read [reference/handoff.md](reference/handoff.md) and follow it.
+   On `continue`, give the doer the failed checks, the blocking findings and any confirmed gaming,
+   with their evidence, for one correction.
+7. **Hand off.** Tell the doer "Write the handoff." It writes the delivery files. Then read
+   [reference/handoff.md](reference/handoff.md), write `summary.md` yourself from the verdict, the
+   score output and the journal, and report to the user. The outcome isn't told by the agent being
+   judged.
 8. **Learn.** Save lessons supported by check results with `STAKES memory-add --source checks
    --scope project --run <id> --lesson "<lesson>"`, and concrete lessons from the independent
-   review as `--source evaluator`, without treating disputed claims as facts. Use `--scope profile`
-   or `--scope task` with `--run` for lessons specific to the profession or task.
+   review as `--source evaluator`, without treating disputed claims as facts. Save decisions the
+   user approved in the plan that will recur, such as a repository convention or a blog voice, as
+   `--source human`, quoting the approved row. Use `--scope profile` or `--scope task` with `--run`
+   for lessons specific to the profession or task. Only you save memory.
 
 ## Decision authority
 
-The user owns requirements, priorities and trade-offs. Their current direction and approved brief
-take precedence over saved lessons, agent assumptions and recommendations from reviewers or the
-evaluator. Don't suppress findings, skip checks or rewrite a verdict. Once attempts start, the
-brief, rubric and plan are fixed; a changed requirement needs a new run.
+The user owns requirements, priorities and trade-offs. Their current direction and the approved
+rubric and plan take precedence over saved lessons, agent assumptions and recommendations from
+reviewers or the evaluator. Don't suppress findings, skip checks or rewrite a verdict. Once
+attempts start, the brief, rubric and plan are fixed; a changed requirement needs a new run.
 
 ## When something outside the work fails
 

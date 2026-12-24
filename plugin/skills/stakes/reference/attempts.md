@@ -1,7 +1,7 @@
 # Step: attempts and evaluation
 
-A run has at most two attempts: the implementation and one correction. The approved brief, rubric
-and plan are fixed.
+A run has at most two attempts: the implementation and one correction. The approved rubric and plan,
+and the brief behind them, are fixed.
 
 ## The doer
 
@@ -12,16 +12,17 @@ and plan are fixed.
    - The plan approval covers running commands within the scope of this work; don't stop to ask.
      Never push, merge or open a pull request.
    - Run the rubric's checks yourself in the worktree as often as helps; they are how the work will
-     be measured, and nothing about them is secret except how Stakes scores them.
+     be measured. Checks that use `STAKES_CHECKS` run only at scoring; skip them.
    - Verify the work, then use it end to end as the plan's `End-to-end verification:` line says:
      for code, run or deploy it and use the feature as an end user, beyond the project's tests. You
-     may hand parts of this to fresh-context Stakes `doer` helpers. Follow the deployment and
+     may give parts of this to an ordinary fresh-context helper subagent. Follow the deployment and
      security rules in [coding-profile.md](coding-profile.md).
    - If the work needs a change outside the approved plan, make it only when the agreed scope
      requires it, and record it with its reason in the journal for the handoff, so no expansion is
      silent. If it changes the approach materially, stop and return a question instead.
-2. Write your record of where it ran, the steps you took, what happened and the resources you
-   created to `private/verification.md` in the run folder, and reply to the router.
+2. Write your record of where it ran, the steps you took, what happened, the resources you created,
+   and the reason, with evidence, for any test, setting or suppression you changed, to
+   `private/verification.md` in the run folder, and reply to the router.
 3. On a correction, fix the causes of the failed checks and blocking findings without changing the
    approved approach, update the record and reply again.
 
@@ -43,9 +44,10 @@ For each attempt the doer reports done:
    subagents on `<evaluator model>`." on the model you chose for it. It writes the packet's
    `verdict.json`; never write or alter it. Unless the user waived end-to-end verification, the
    evaluator uses the result through its own subagents, in the worktree without changing it and
-   only in the environment the user approved. If verification is `blocked`, don't score. Retry
-   fixable launch or command errors within the approved plan. Pause for the user only when new
-   access or a decision outside that plan is needed; then run the evaluator again.
+   only in the environment the user approved. If verification is `blocked`, don't score. Retry a
+   fixable launch or command error once within the approved plan; if it is still blocked, or new
+   access or a decision outside that plan is needed, pause with what is needed. After the user
+   resolves it, run the evaluator again.
 5. `STAKES score --run <id>`. An attempt is retained only when every check passes, the quality
    score clears its bar, end-to-end verification passed (unless waived), no material concrete
    finding blocks, and the evaluator confirmed no gaming. Subjective, disputed and minor findings

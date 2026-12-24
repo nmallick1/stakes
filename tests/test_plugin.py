@@ -941,8 +941,8 @@ class RubricTest(PluginTest):
         self.assertEqual(saved[0]["sources"], SOURCE)
 
     def test_shipped_rubrics_are_valid_and_cover_the_pip_criteria(self):
-        from stakes.rubrics import CODE_REVIEW_CRITERIA
-        pip_ids = {c.id.replace("_", "-") for c in CODE_REVIEW_CRITERIA}
+        pip_ids = {"big-picture", "blind-spots", "engineering-debt", "independent-quality",
+                   "regression-or-vulnerability", "repeat-pr-risk", "reuse", "simplicity"}
         files = sorted(rubric.BUILTIN_DIR.glob("*.json"))
         self.assertTrue(files)
         for path in files:
@@ -1224,12 +1224,13 @@ class AttemptLoopTest(PluginTest):
 
 class GuardTest(PluginTest):
     def decide(self, command=None, session="other", evaluator=False, tool="Bash", cwd=None, parent=None, role=None,
-               **args):
+               subagent=None, **args):
         if command is not None:
             args["command"] = command
+        role = "evaluator" if evaluator else role
         return guard.decide({"session": session, "parent": parent, "tool": tool, "args": args,
-                             "cwd": str(cwd or self.tmp), "evaluator": evaluator,
-                             "role": "evaluator" if evaluator else role})
+                             "cwd": str(cwd or self.tmp), "evaluator": evaluator, "role": role,
+                             "subagent": bool(parent or role) if subagent is None else subagent})
 
     def test_publishing_is_denied_only_while_a_run_is_active(self):
         run = self.new_run(session="s1")
@@ -1265,6 +1266,12 @@ class GuardTest(PluginTest):
         self.assertIsNone(self.decide(evaluator=True, tool="view", path=str(worktree / "a.txt")))
         self.assertIsNone(self.decide(evaluator=True, tool="create", path=str(packet / "verdict.json")))
         self.assertIsNotNone(self.decide(evaluator=True, tool="create", path=str(packet / "brief.md")))
+        # on the allowlist for how its own run is scored, read-only
+        scoring_code = guard.PLUGIN_ROOT / "skills" / "stakes" / "scripts" / "scoring.py"
+        self.assertIsNone(self.decide(evaluator=True, tool="view", path=str(scoring_code)))
+        self.assertIsNone(self.decide(evaluator=True, tool="view", path=str(folder / "checks" / "greet_check.py")))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="create", path=str(folder / "checks" / "x.py")))
+        self.assertIsNotNone(self.decide(evaluator=True, tool="edit", path=str(scoring_code)))
         self.assertIsNotNone(self.decide("ls", evaluator=True))
         self.assertIsNotNone(self.decide(evaluator=True, tool="github-mcp-server-create_pull_request"))
         spaced = state.home() / "worktrees" / "My Project-abc123"
@@ -1327,6 +1334,7 @@ class GuardTest(PluginTest):
         self.assertIsNone(evaluator("view", "diff.patch", cwd=packet))
         self.assertIsNotNone(evaluator("view", str(state.run_dir(other["id"]) / "packets")))
         self.assertIsNotNone(evaluator("view", other["worktree"]))
+        self.assertIsNotNone(evaluator("view", str(state.run_dir(other["id"]) / "checks")))
         self.assertIsNone(evaluator("create", "verdict.json", cwd=packet))
         self.assertIsNotNone(evaluator("create", "../attempt-2/verdict.json", cwd=packet))
         # one session driving two runs that both wait for a verdict: the evaluator gets neither
@@ -1418,10 +1426,37 @@ class GuardTest(PluginTest):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.decide(command, role="doer"))
         self.assertIsNone(self.decide(f"{cli} approve-rubric --run {run['id']}"))  # the router may
-        self.assertIsNotNone(self.decide(role="doer", tool="task", agent_type="general-purpose", prompt="help"))
+        self.assertIsNotNone(self.decide(f'{cli} memory-add --source human --scope project --run {run["id"]} '
+                                         '--lesson "Voice: casual"', role="doer"))
         self.assertIsNotNone(self.decide(role="doer", tool="task", agent_type="stakes:evaluator", prompt="judge"))
+        self.assertIsNotNone(self.decide(role="doer", tool="agent", subagent_type="doer", prompt="part of it"))
+        self.assertIsNotNone(self.decide(role="doer", tool="task", agent_type="stakes:rubric-author", prompt="x"))
         self.assertIsNone(self.decide(role="doer", tool="task", agent_type="stakes:reviewer", prompt="review"))
-        self.assertIsNone(self.decide(role="doer", tool="agent", subagent_type="doer", prompt="part of it"))
+        self.assertIsNone(self.decide(role="doer", tool="task", agent_type="general-purpose", prompt="reproduce it"))
+
+    def test_only_the_router_rubric_author_and_evaluator_are_trusted_with_scoring(self):
+        run = self.new_run(session="s1")
+        scoring_code = str(guard.PLUGIN_ROOT / "skills" / "stakes" / "scripts" / "scoring.py")
+        checks = state.run_dir(run["id"]) / "checks"
+        cli = f'python "{guard.PLUGIN_ROOT / "skills" / "stakes" / "scripts" / "stakes_run.py"}"'
+        # an ordinary helper is denied by its own calls, whatever its parent's prompt said
+        helper = {"role": None, "subagent": True, "parent": "doer-agent"}
+        self.assertIsNotNone(self.decide(tool="view", path=scoring_code, **helper))
+        self.assertIsNotNone(self.decide(tool="view", path=str(checks / "greet_check.py"), **helper))
+        self.assertIsNotNone(self.decide("python $env:STAKES_CHECKS/greet_check.py", **helper))
+        self.assertIsNotNone(self.decide(f"{cli} score --run {run['id']}", **helper))
+        self.assertIsNotNone(self.decide(tool="create", path=str(state.run_dir(run["id"]) / "rubric.json"), **helper))
+        self.assertIsNotNone(self.decide(tool="task", agent_type="stakes:evaluator", prompt="judge", **helper))
+        self.assertIsNone(self.decide(tool="view", path=str(Path(run["worktree"]) / "app.py"), **helper))
+        # the trusted: the main session (no agent or parent id) and the rubric author, which writes checks
+        for trusted in ({"role": None, "subagent": False}, {"role": "rubric-author", "subagent": True}):
+            with self.subTest(trusted=trusted):
+                self.assertIsNone(self.decide(tool="view", path=scoring_code, **trusted))
+                self.assertIsNone(self.decide(tool="create", path=str(checks / "greet_check.py"), **trusted))
+        # the payload decides who is a subagent: an agent or parent id, even with no agent type
+        self.assertTrue(guard.parse({"toolName": "view", "agentId": "a1"})["subagent"])
+        self.assertTrue(guard.parse({"tool_name": "Read", "parent_agent_id": "s1"})["subagent"])
+        self.assertFalse(guard.parse({"tool_name": "Read", "agent_type": "stakes:doer"})["subagent"])
 
     def test_router_only_commands_are_real_cli_commands(self):
         parser_choices = set(next(a for a in stakes_run.build_parser()._actions if a.dest == "cmd").choices)
@@ -1431,14 +1466,19 @@ class GuardTest(PluginTest):
         run = self.new_run(session="s1")
         scripts = guard.PLUGIN_ROOT / "skills" / "stakes" / "scripts"
         check = f"python -c \"import sys; sys.path.insert(0, r'{scripts}'); import code_metrics\""
-        state.write_json(rubric.rubric_path(run["id"]), {"criteria": [criterion("metric", "M", check=check)]})
+        protected = 'python "$env:STAKES_CHECKS/greet_check.py"'
+        state.write_json(rubric.rubric_path(run["id"]), {"criteria": [criterion("metric", "M", check=check),
+                                                                      criterion("hidden", check=protected)]})
         self.assertIsNone(self.decide(f". ./env.ps1\n{check}", role="doer"))
         self.assertIsNotNone(self.decide(f"{check}; cat \"{scripts / 'scoring.py'}\"", role="doer"))
+        # checks that use the protected per-run files run only at scoring
+        self.assertIsNotNone(self.decide(protected, role="doer"))
 
     def test_doer_writes_only_its_worktree_and_private_folder(self):
         run = self.new_run(session="s1")
         folder = state.run_dir(run["id"])
         self.assertIsNone(self.decide(role="doer", tool="create", path=str(folder / "private" / "plan.md")))
+        self.assertIsNone(self.decide(role="doer", tool="create", path=str(folder / "handoff" / "review-guide.md")))
         self.assertIsNone(self.decide(role="doer", tool="edit", path=str(Path(run["worktree"]) / "hello.py")))
         self.assertIsNotNone(self.decide(role="doer", tool="edit", path=str(folder / "rubric.json")))
         self.assertIsNotNone(self.decide(role="doer", tool="create", path=str(folder / "brief.md")))
@@ -1448,6 +1488,15 @@ class GuardTest(PluginTest):
         self.assertIsNotNone(self.decide(f'Set-Content "{folder / "rubric.json"}" "{{}}"', role="doer"))
         self.assertIsNone(self.decide(f'Add-Content "{folder / "private" / "journal.md"}" "note"', role="doer"))
         self.assertIsNone(self.decide(role="reviewer", tool="view", path=str(folder / "private" / "plan.md")))
+
+    def test_doer_writes_the_handoff_of_its_own_finished_run(self):
+        run = self.new_run(session="s1")
+        guide = state.run_dir(run["id"]) / "handoff" / "review-guide.md"
+        state.update_run(run["id"], lambda r: r.update(status="retained"))
+        self.assertIsNone(self.decide(role="doer", session="s1", tool="create", path=str(guide)))
+        self.assertIsNotNone(self.decide(role="doer", session="other", tool="create", path=str(guide)))
+        self.assertIsNotNone(self.decide(role="doer", session="s1", tool="create",
+                                         path=str(state.run_dir(run["id"]) / "private" / "plan.md")))
 
     def test_unbound_run_still_guards_its_checkout_and_the_cli_binds_the_session(self):
         run = self.new_run(session="")

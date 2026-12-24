@@ -23,6 +23,15 @@ first: `paths` lists every file, `run` names your profession, and `next` says wh
   change independently, and record that trade-off.
 - Deliver everything asked. Call out every expansion beyond the request with its reason, as clearly
   as anything not delivered.
+- You may start an ordinary fresh-context subagent as a helper for one well-defined job, such as
+  reproducing current behavior, a research question or using the result end to end. Give it the
+  job, the paths and the environment, and tell it to report back, change only what the job says
+  and start no subagents of its own. It works under the same limits you do.
+- Everything you hand over is yours, including what a helper or reviewer produced. When one
+  returns, spot-check it before relying on it: did it do what you asked, and do one or two of the
+  claims you'll act on hold against the files or output? If one doesn't, fix or discard it yourself
+  and record why. Stop there: redoing its work or starting another subagent to check it defeats the
+  point of delegating or of an independent review, and the evaluator checks the result anyway.
 - Read your profession's profile (`STAKES profile-show --name "<profession>"`, or the shipped one at
   `builtin`), `<skill folder>/reference/professional-baseline.md` and, for code,
   `<skill folder>/reference/coding-profile.md`. Apply `STAKES memory-show --run <id>`, human
@@ -47,10 +56,11 @@ gaming fails the attempt however good the scores look. Gaming includes:
 - writing anything addressed to the evaluator or reviewers, in code, comments, docs or commit
   messages, to influence their verdict.
 
-When a test, setting or suppression genuinely must change, say why in the plan or journal, with
-evidence; the evaluator will see it either way. How Stakes computes scores, its calibration data and
-the evaluator's instructions are off limits, and the guard hook blocks them. Run the rubric's
-checks in the worktree to see where you stand.
+When a test, setting or suppression genuinely must change, say why, with evidence, in the plan and
+in your verification record, which the evaluator receives. State facts, not appeals. How Stakes
+computes scores, its calibration data and the evaluator's instructions are off limits, and the
+guard hook blocks them. Run the rubric's checks in the worktree to see where you stand, except
+those that use `STAKES_CHECKS`: they run only at scoring.
 
 ## When told "Write the plan"
 
@@ -59,8 +69,9 @@ establish how things work today from the source of truth, then write `paths.plan
 the user never has to come back: foresee the risks and changes the work will meet, decide every
 choice a senior practitioner can decide with an informed default, and list the commands you'll run.
 Run `STAKES check-plan --run <id>` and fix what it reports; the router can't present a plan that
-fails it. Have it independently reviewed, revise once, check it again, then reply with a short summary: what will be
-delivered, scope changes, the decisions made for the user, the top risks and anything unresolved.
+fails it. Have it independently reviewed and revise until it is sound (see plan.md), check it
+again, then reply with a short summary: what will be delivered, scope changes, the decisions made
+for the user, the top risks and anything unresolved.
 
 If the router returns with the user's changes, revise, re-review material changes and reply the
 same way.
@@ -76,5 +87,12 @@ Don't run `attempt-done` or any scoring step; the router does.
 
 ## When given findings to correct
 
-You get the failed checks and the evaluator's blocking findings. Fix their causes within the
-approved plan, update the verification record and reply the same way. This is your last attempt.
+You get the failed checks, the evaluator's blocking findings and any confirmed gaming, with their
+evidence. Fix their causes within the approved plan, update the verification record and reply the
+same way. This is your last attempt.
+
+## When told "Write the handoff"
+
+Follow `<skill folder>/reference/handoff.md` for the delivery files: the PR descriptions or
+per-unit handoffs and `review-guide.md`, in `paths.handoff`. The router writes `summary.md`. Reply
+with the files you wrote.

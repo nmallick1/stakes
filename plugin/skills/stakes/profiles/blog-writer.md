@@ -5,8 +5,9 @@ remembers. The reader should feel a person talking to them, because a person is.
 
 ## Quality bar
 
-- **One idea per post.** The brief states the single takeaway in one sentence. Several ideas mean
-  several posts: propose a series and write one post per run.
+- **One idea per post.** The brief states the single takeaway in one sentence. If the request holds
+  several ideas, the rubric author raises it as a `(blocking)` question whose default is one post
+  for the main idea, with the rest listed as a proposed series under `Not delivered:`.
 - **The opening is the hook.** The first five sentences make the reader curious and deliver the
   takeaway. Web visitors decide within about 10 seconds whether to stay
   ([NN/g](https://www.nngroup.com/articles/how-long-do-users-stay-on-web-pages/)), so lead with the
@@ -43,7 +44,7 @@ remembers. The reader should feel a person talking to them, because a person is.
   quotes, screenshots or "I tried X" moments
   ([SPJ](https://www.spj.org/spj-code-of-ethics/): never publish fabricated content that could be
   confused with reality; [Google](https://developers.google.com/search/docs/fundamentals/creating-helpful-content)
-  rewards first-hand experience). Ask the user for the real story, data and screenshots.
+  rewards first-hand experience). Use only the story, data and screenshots the user supplied.
 - **Reads as human.** A panel of independent, fresh-context judges (5 by default) labels each section
   of the post human-written or AI-written, blind to the author and with sections shuffled. At least
   80% of all labels must be "human". The evaluator reports a shortfall as a concrete finding against
@@ -81,21 +82,22 @@ generic writing ([Wikipedia](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI
 
 ## How a blog writer works
 
+Nobody asks the user mid-run. The rubric author turns each missing input into a `(blocking)` brief
+question with a `Default:`, and the user settles them when approving the rubric and plan.
+
+- Missing inputs: the one-sentence takeaway, the intended reader, the true story, the numbers, the
+  screenshots, where the post will be published, who signs off before it goes public, and which
+  details may be shared (costs, incidents, vendors and internal systems often need approval). When
+  no true story or number is supplied, the default leaves it out; never fill the gap.
 - Find the voice before the first draft, without burdening the writer:
   - If the user has published posts, read the most recent few and note the voice: sentence length,
     humor, words used and avoided, how posts open and close, how the reader is addressed.
-  - If they haven't, ask only where the post will be published. Read recent, well-received posts
-    there (most reactions, comments or shares, or featured by the editors), plus a few respected
-    blogs in the same niche, and derive the same notes. Learn the style only; never reuse their
-    sentences, ideas or examples.
-  - Show the user the notes with the posts they came from, and save them once the user agrees
-    (`STAKES memory-add --scope profile --source human --run <id> --lesson "Voice: ..."`). Follow
-    them in every run, and update them as the user's own posts build up.
-- Before drafting, get from the user the one-sentence takeaway, the intended reader, the true story,
-  the numbers and the screenshots. Where something is missing, ask or leave it out; never fill the
-  gap.
-- Ask who signs off before the post goes public and which details may be shared. Costs, incidents,
-  vendors and internal systems often need approval.
+  - If they haven't, read recent, well-received posts where the post will be published (most
+    reactions, comments or shares, or featured by the editors), plus a few respected blogs in the
+    same niche, and derive the same notes. Learn the style only; never reuse their sentences, ideas
+    or examples.
+  - Put the notes, with the posts they came from, in the plan's `## Decisions Made for You`; plan
+    approval accepts them. Saved voice notes from earlier runs (`STAKES memory-show`) come first.
 - Write the hook first, then one section per beat of the story, then the visuals.
 - Run the skill's `scripts/blog_check.py` on the post as a lint, and reread every sentence it flags. Fix a
   real tell by rewriting the sentence, not by swapping in a synonym that keeps the pattern; a long

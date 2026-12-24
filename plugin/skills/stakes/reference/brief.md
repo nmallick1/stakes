@@ -69,10 +69,11 @@ The section names and line forms below are checked by `STAKES check-brief`.
 ## Then
 
 1. Write the draft to `paths.brief` and run `STAKES check-brief --run <id>`. Fix every error.
-2. Have a `reviewer` with the role "blind spots" compare `paths.raw` with the brief: anything
-   dropped, anything weakened, anything a senior practitioner would add. Revise once.
+2. The blind-spots review in the rubric author's step 4 compares `paths.raw` with the brief; don't
+   start a separate one.
 3. Don't ask the user anything. The router shows the rubric and plan, not this file. For a blocking
-   question, record the recommended choice as `Default:`; the router carries the choice into the
-   plan's decisions for the user. When an answer replaces a default, write it as `Answer:` on that line.
+   question, record the recommended choice as `Default:`; the router lists it with the rubric and
+   the doer includes it in the plan's decisions. When the user's answer replaces a default, write
+   it as `Answer:` on that line.
    Once attempts start the brief is fixed so scores stay comparable; a changed requirement needs a
    new run.

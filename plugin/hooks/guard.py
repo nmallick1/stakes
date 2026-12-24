@@ -2,15 +2,18 @@
 
 It denies, during an active stakes run:
   - publishing: git push, PR/repo/release/issue writes through gh or GitHub MCP tools;
-  - the evaluator using any path outside its pending attempt's packet and its run's worktree (a
-    search with no path counts as its working directory), using the shell, or writing anything but
-    that packet's verdict.json. It is tied to exactly one run; if that is ambiguous it gets nothing;
+  - the evaluator using any path outside its pending attempt's packet, its run's worktree and how
+    that run is scored (a search with no path counts as its working directory), using the shell, or
+    writing anything but that packet's verdict.json. It is tied to exactly one run; if that is
+    ambiguous it gets nothing;
   - anyone else writing an evaluator verdict;
-  - the doer, and the reviewers it starts, reading how work is scored: the Stakes scripts, hooks,
-    evaluator's instructions and per-run checks/calibration. Seeing the grader invites tuning to it;
-  - the doer writing Stakes state outside its run's private folder, changing the plugin, running
-    Stakes commands that approve, check or score, or starting agents other than Stakes reviewers
-    and doers (a general agent would not be bound by these rules).
+  - any subagent other than the rubric author and evaluator reading how work is scored (the Stakes
+    scripts, hooks, evaluator's instructions and per-run checks/calibration), writing Stakes state
+    outside the run's private and handoff folders, changing the plugin, running Stakes commands that
+    approve, check, score or save memory, or starting Stakes roles other than reviewers. This is an
+    allowlist: only the main session (the router), the rubric author and the evaluator may see how
+    work is scored. The evaluator keeps its other limits above. Every other subagent, the doer, a
+    reviewer or an ordinary helper, is not trusted. Seeing the grader invites tuning to it.
 
 It also binds the calling session to a run whenever that session drives the run through the stakes
 CLI, because the hook always sees the session id and the CLI may not.
@@ -52,6 +55,14 @@ PATH_KEYS = ("path", "file_path", "filePath", "notebook_path", "paths", "directo
 EVALUATOR = re.compile(r"^(?:stakes[:/])?evaluator$")
 DOER = re.compile(r"^(?:stakes[:/])?doer$")
 REVIEWER = re.compile(r"^(?:stakes[:/])?reviewer$")
+RUBRIC_AUTHOR = re.compile(r"^(?:stakes[:/])?rubric-author$")
+# Allowlist: besides the main session (the router), only the rubric author, which writes the checks,
+# and the evaluator, which judges against them, may see how work is scored. The evaluator keeps its
+# own confinement (packet, worktree and its run's scoring; verdict-only writes; no shell). Every
+# other subagent, named or ordinary, is held to the doer's limits.
+TRUSTED_ROLES = {"rubric-author", "evaluator"}
+# Stakes roles a subagent may not start; a reviewer, or an ordinary subagent as a helper, is fine
+STAKES_ROLE = re.compile(r"^(?:stakes[:/].+|doer|evaluator|rubric-author)$")
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 # what the doer may not see: scoring code, checks and calibration, hooks, and evaluator instructions
 HIDDEN_FROM_DOER = ("skills/stakes/scripts", "hooks", "agents/evaluator.agent.md")
@@ -59,9 +70,8 @@ HIDDEN_FROM_DOER = ("skills/stakes/scripts", "hooks", "agents/evaluator.agent.md
 ROUTER_CLI = {"start", "resume", "restart", "pause", "delete", "present-rubric", "approve-rubric", "present-plan",
               "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks",
               "lock-rubric", "save-rubric", "attempt-done", "run-checks", "attach-reviews", "score",
-              "present-waiver", "waive-verification", "profile-save"}
+              "present-waiver", "waive-verification", "profile-save", "memory-add"}
 ROUTER_CALL = re.compile(r"stakes_run(?:\.py)?[\"')\s]*\s(?:--session[\s=]+\S+\s+)?([a-z][a-z-]*)", re.I)
-DOER_AGENTS = (DOER, REVIEWER)
 LAUNCH_TOOLS = {"task", "agent"}
 SEARCH_TOOLS = {"grep", "glob", "rg", "search"}
 # running a bundled script (the Stakes CLI or a rubric's metric check) is fine; reading it is not
@@ -114,16 +124,20 @@ def parse(payload: dict) -> dict:
     elif isinstance(args, str):
         args = {"command": args}
     agents = [str(payload.get(k) or "").strip().lower() for k in ("agentType", "agent_type", "agentName", "agent_name")]
+    parent = payload.get("parentAgentId") or payload.get("parent_agent_id")
+    roles = (("evaluator", EVALUATOR), ("doer", DOER), ("reviewer", REVIEWER), ("rubric-author", RUBRIC_AUTHOR))
     return {
         "session": payload.get("sessionId") or payload.get("session_id"),
         # a subagent has its own session id; its parent's binds it to the parent's run
-        "parent": payload.get("parentAgentId") or payload.get("parent_agent_id"),
+        "parent": parent,
+        # both hosts add an agent id (and Copilot a parent id) only to a subagent's calls, so a call
+        # without either is the main session's, even when the main session runs as a named agent
+        "subagent": bool(payload.get("agentId") or payload.get("agent_id") or parent),
         "tool": tool,
         "args": args if isinstance(args, dict) else {"value": args},
         "cwd": str(payload.get("cwd") or ""),
         "evaluator": any(EVALUATOR.match(a) for a in agents),
-        "role": next((name for name, pattern in (("evaluator", EVALUATOR), ("doer", DOER), ("reviewer", REVIEWER))
-                      if any(pattern.match(a) for a in agents)), None),
+        "role": next((name for name, pattern in roles if any(pattern.match(a) for a in agents)), None),
     }
 
 
@@ -179,14 +193,19 @@ def _evaluator_run(call: dict, active: list[dict]) -> tuple[dict | None, str | N
 
 def _evaluator_denial(call: dict, tool: str, structured: list[str], targets: list[str], active: list[dict],
                       runs_root: str) -> str | None:
-    """The evaluator touches only its pending packet and its run's worktree, and writes only the verdict."""
+    """The evaluator reads its pending packet, its run's worktree and how that run is scored, and writes
+    only the verdict."""
     run, problem = _evaluator_run(call, active)
     if problem:
         return problem
     packet = f"{runs_root}{run['id']}/packets/attempt-{run['pending']}"
-    allowed = (packet, _resolve(run["worktree"], ""))
+    plugin = _slash(str(PLUGIN_ROOT))
+    # on the allowlist for how work is scored, but only for its own run's checks
+    scoring = [f"{plugin}/{part}" for part in HIDDEN_FROM_DOER] + [f"{runs_root}{run['id']}/checks"]
+    allowed = (packet, _resolve(run["worktree"], ""), *scoring)
     if not all(any(_inside(p, a) for a in allowed) for p in targets):
-        return ("stakes: the evaluator may use only its packet and the run's worktree, with explicit paths; "
+        return ("stakes: the evaluator may use only its packet, the run's worktree and how the run is scored "
+                "(the Stakes scripts, hooks, its own instructions and the run's checks), with explicit paths; "
                 "not private notes, the journal, memory, the registry, other runs or other folders.")
     if tool in WRITE_TOOLS and set(structured) != {f"{packet}/{VERDICT}"}:
         return f"stakes: the evaluator may only write {packet}/{VERDICT}."
@@ -214,14 +233,18 @@ def _ancestors(path: str, root: str) -> list[str]:
 
 
 def _rubric_checks(active: list[dict]) -> list[str]:
-    """Check commands in active runs' rubrics: the doer may always run these exactly as written."""
+    """Check commands the doer may always run exactly as written.
+
+    Checks that use the protected `STAKES_CHECKS` files run only at scoring, so they are not listed.
+    """
     import state
     checks = []
     for r in active:
         rubric = state.read_json(state.run_dir(r["id"]) / "rubric.json", {})
         criteria = rubric.get("criteria") if isinstance(rubric, dict) else None
         for c in criteria if isinstance(criteria, list) else []:
-            if isinstance(c, dict) and isinstance(c.get("check"), str) and c["check"].strip():
+            if (isinstance(c, dict) and isinstance(c.get("check"), str) and c["check"].strip()
+                    and "stakes_checks" not in c["check"].lower()):
                 checks.append(c["check"].replace("\r\n", "\n").strip())
     return sorted(checks, key=len, reverse=True)
 
@@ -230,15 +253,19 @@ def _launched_agent(args: dict) -> str:
     return str(args.get("agent_type") or args.get("subagent_type") or args.get("agentType") or "").strip().lower()
 
 
-def _doer_denial(call: dict, tool: str, command: str | None, text: str, structured: list[str],
-                 mentioned: list[str], home: str, active: list[dict]) -> str | None:
-    """Keep the doer (and the reviewers it starts) away from the grader and out of Stakes state."""
+def _subagent_denial(call: dict, tool: str, command: str | None, structured: list[str],
+                     mentioned: list[str], home: str, active: list[dict]) -> str | None:
+    """Keep every untrusted subagent (the doer, reviewers and any ordinary helper) away from the
+    grader and out of Stakes state."""
     plugin = _slash(str(PLUGIN_ROOT))
     import state
     checks = [_slash(str(state.run_dir(r["id"]) / "checks")) for r in active]
     hidden = [f"{plugin}/{part}" for part in HIDDEN_FROM_DOER] + checks
     worktrees = [_resolve(r["worktree"], "") for r in active]
-    private = [f"{home}/runs/{r['id']}/private" for r in active]
+    # the doer writes the handoff after scoring, when its run is no longer active
+    finished = _bound_runs(call, [r for r in state.load_registry().values() if r["status"] not in state.ACTIVE])
+    writable = (worktrees + [f"{home}/runs/{r['id']}/private" for r in active]
+                + [f"{home}/runs/{r['id']}/handoff" for r in active + finished])
 
     def hidden_path(path: str) -> bool:
         return any(_inside(path, h) for h in hidden) and not any(_inside(path, w) for w in worktrees)
@@ -247,9 +274,9 @@ def _doer_denial(call: dict, tool: str, command: str | None, text: str, structur
         """A search rooted at or above a hidden path reaches it."""
         return any(_inside(h, path) for h in hidden) and not any(_inside(path, w) for w in worktrees)
 
-    grader = ("stakes: the doer and reviewers work to the rubric, not to how it is computed. Scoring code, "
-              "checks, calibration and the evaluator's instructions are off limits; run the rubric's checks "
-              "to see results.")
+    grader = ("stakes: the work is done to the rubric, not to how it is computed. Scoring code, checks, "
+              "calibration and the evaluator's instructions are off limits; run the rubric's checks to see "
+              "results (checks that use STAKES_CHECKS run only at scoring).")
     if any(hidden_path(p) for p in structured):
         return grader
     if tool in SEARCH_TOOLS:
@@ -261,8 +288,7 @@ def _doer_denial(call: dict, tool: str, command: str | None, text: str, structur
         for check in _rubric_checks(active):
             rest = rest.replace(check, " ")
         rest = _slash(SCRIPT_CALL.sub(" ", _slash(rest)))
-        if call["role"] in ("doer", "reviewer") and (
-                "stakes_checks" in rest.lower() or any(path in rest for path in checks)):
+        if "stakes_checks" in rest.lower() or any(path in rest for path in checks):
             return grader
         if any(h in rest for h in hidden) and READ_VERBS.search(rest):
             return grader
@@ -273,30 +299,28 @@ def _doer_denial(call: dict, tool: str, command: str | None, text: str, structur
         if SEARCH_VERBS.search(rest) and any(
                 re.search(re.escape(a) + r"/?(?=[\s\"'`;|&)*]|$)", rest) for a in roots):
             return grader
-    if call["role"] != "doer":
-        return None
 
     if tool in LAUNCH_TOOLS:
         agent = _launched_agent(call["args"])
-        if not any(pattern.match(agent) for pattern in DOER_AGENTS):
-            return ("stakes: the doer starts only Stakes reviewers (stakes:reviewer) and helper doers "
-                    "(stakes:doer), so every agent in its team follows the same rules.")
+        if STAKES_ROLE.match(agent) and not REVIEWER.match(agent):
+            return ("stakes: only Stakes reviewers and ordinary subagents can be started from here; "
+                    "the other Stakes roles belong to the router.")
     if tool in WRITE_TOOLS:
         for path in structured:
             if _inside(path, plugin) and not any(_inside(path, w) for w in worktrees):
-                return "stakes: the doer may not change the Stakes plugin."
-            if _inside(path, home) and not any(_inside(path, a) for a in worktrees + private):
-                return ("stakes: the doer writes only its worktree and its run's private folder (plan, journal, "
-                        "verification record). The rubric, brief, packets and verdicts belong to Stakes.")
+                return "stakes: the Stakes plugin can't be changed during a run."
+            if _inside(path, home) and not any(_inside(path, a) for a in writable):
+                return ("stakes: work is written only to the worktree and the run's private and handoff folders. "
+                        "The rubric, brief, packets and verdicts belong to Stakes.")
     if command is not None:
         router = [m.group(1).lower() for m in ROUTER_CALL.finditer(command) if m.group(1).lower() in ROUTER_CLI]
         if router:
             return (f"stakes: `{router[0]}` belongs to the Stakes router. Finish your step and return to it; "
                     "approvals, checks and scoring happen there.")
-        outside = [p for p in mentioned if not any(_inside(p, a) for a in worktrees + private)]
+        outside = [p for p in mentioned if not any(_inside(p, a) for a in writable)]
         if outside and "stakes_run" not in command.lower():
-            return ("stakes: from the shell the doer may touch only its worktree and its run's private folder. "
-                    "Read other run files with the file tools.")
+            return ("stakes: from the shell, only the worktree and the run's private and handoff folders may be "
+                    "touched. Read other run files with the file tools.")
     return None
 
 
@@ -324,8 +348,8 @@ def decide(call: dict) -> str | None:
             return reason
     elif _writes_verdict(call, tool, command, text, structured, mentioned, runs_root):
         return f"stakes: only the evaluator writes {VERDICT}, and the shell may not touch it."
-    if call.get("role") in ("doer", "reviewer"):
-        reason = _doer_denial(call, tool, command, text, structured, mentioned, home, active)
+    if call.get("subagent") and call.get("role") not in TRUSTED_ROLES:
+        reason = _subagent_denial(call, tool, command, structured, mentioned, home, active)
         if reason:
             return reason
 

@@ -1,9 +1,9 @@
 # Step: plan and review
 
-The plan is the human-reviewable contract for how the approved brief will be delivered, and the
-user's second and last approval. Write it so they can approve it in one read and never need to come
-back: foresee what the work will run into, decide what an expert can decide, and say so plainly.
-Write it to `paths.plan`.
+The plan is the human-reviewable contract for how the approved rubric will be delivered, and the
+user's last approval. Write it so they can approve it in one read and never need to come back:
+foresee what the work will run into, decide what an expert can decide, and say so plainly. Write it
+to `paths.plan`.
 
 ## Required sections
 
@@ -25,7 +25,8 @@ Code checks the section headings and the labeled lines below, so keep them exact
   (naming, format, library, structure, defaults, trade-offs), with the option chosen, why, and the
   main alternative. Choose as an informed expert would for this repository and user: follow the
   repository's conventions, call out where you'd deviate and why, and prefer the reversible option
-  when evidence is thin. The user scans this table instead of answering questions.
+  when evidence is thin. Include every `(blocking)` question from the brief with its `Default:` or
+  `Answer:`. The user scans this table instead of answering questions.
 - `## Evidence and Verification`, with `Current behavior:` and `End-to-end verification:` lines
   (see below).
 - `## Detailed Plan`: the full scope, deliverables, approach, alternatives, trade-offs, reuse, edge
@@ -35,8 +36,8 @@ Code checks the section headings and the labeled lines below, so keep them exact
   arguments can follow later. The router adds a line that approving the plan also approves running
   further commands within the scope of this work.
 - `## Independent Review`: reviewers, findings and resolutions, and the system-design assessment or
-  why none was needed. A placeholder such as `Pending` is only for a draft; complete this section
-  before returning the plan to the router.
+  why none was needed. Quote findings of severity 5 or more word for word. A placeholder such as
+  `Pending` is only for a draft; complete this section before returning the plan to the router.
 
 ## Evidence and Verification
 
@@ -67,12 +68,13 @@ delivery groups, not permission to defer work.
 
 Assemble a team of independent `reviewer` subagents, each in a fresh context with one dedicated
 focus, to examine the whole plan including the proposed grouping. You remain accountable. Start
-each on the model your instructions name, never your own. If independent subagents are
-unavailable, say so in your reply rather than reviewing your own plan.
+each on the model your instructions name, a model other than yours when one is offered. If
+independent subagents are unavailable, say so in your reply rather than reviewing your own plan.
 
-Give separate reviewers security, architecture, QA, blind spots, an advocate for the user's desired
-outcome, and an adversary challenging assumptions. Adapt these perspectives to the profession and
-task. Ask them to look for risks the plan missed and decisions it left open or got wrong.
+Choose the perspectives the task's real risk warrants from security, architecture, QA, blind spots,
+an advocate for the user's desired outcome and an adversary challenging assumptions, adapted to the
+profession. Always include blind spots and the advocate; a small, local change rarely needs more
+than three. Ask them to look for risks the plan missed and decisions it left open or got wrong.
 
 When the problem affects a system's architecture, integrations, data flows, operational behavior,
 scale or other system-wide trade-offs, ask the architecture reviewer for a system-design assessment.
@@ -81,15 +83,21 @@ modes, security, capacity, operations, migration and trade-offs, without imposin
 complexity. For non-coding work, give the equivalent whole-system assessment to a specialist suited
 to the profession, covering people, processes, handoffs, dependencies, constraints, failure modes
 and alternatives rather than software terms. If no assessment is warranted, record why. Record the
-assessment, assumptions, evidence gaps, findings and resolutions under Independent Review, and
-re-review material design changes.
+assessment, assumptions, evidence gaps, findings and resolutions under Independent Review.
 
-## Review and feedback limits
+## Iterate until the plan is sound
 
-1. Make one revision to address the review, record findings and resolutions under Independent
-   Review, and re-review material changes. Report findings still unresolved after that in your
-   reply; the user sees them with the plan.
-2. Reply to the router; it presents the plan. When it returns with the user's changes, revise,
-   re-review material changes and reply again.
-3. Implement nothing until the router tells you the plan is approved. Once attempts start the plan
+The user reviews the plan to add what only they know, not to find its holes. Acting on a plan with
+a material gap produces substandard work, so keep improving it before you return:
+
+1. Revise for the findings, then have the reviewers whose concerns the revision touched re-review
+   the changed parts and their earlier findings, not the whole plan again. Repeat while material
+   findings remain: a missed requirement, a wrong or risky decision, or a gap that would derail the
+   work.
+2. Stop when no material finding is left, or when a round doesn't reduce the number of open
+   material findings. Then state the open points plainly in your reply; the user sees them with
+   the plan. Don't spend rounds on nits.
+3. Reply to the router; it presents the plan. When it returns with the user's changes, revise,
+   re-review what changed materially, and reply again.
+4. Implement nothing until the router tells you the plan is approved. Once attempts start the plan
    is fixed; a different approach needs a new run.

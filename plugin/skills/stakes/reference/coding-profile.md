@@ -5,8 +5,8 @@ trade-offs explicit. When the problem warrants a system-design assessment, ensur
 architecture reviewer assesses the proposed design and its system-wide trade-offs before the plan is
 approved. Use security, SRE, blind-spot, regression, testing, QA and other independent specialists as
 the work warrants, in addition to the required independent plan and final reviews. Specialists may
-recommend targeted tests; run them or delegate them to an appropriately permitted agent only after
-the user's permission to execute project code.
+recommend targeted tests; run them yourself, since the plan approval covers commands within the
+scope of the work.
 
 Apply [professional-baseline.md](professional-baseline.md) as follows for code.
 
@@ -22,8 +22,9 @@ findings as summaries.
 After coding, use the change end to end, as an end user: run it locally or deploy it, whichever the
 repository's practice calls for, and exercise the feature itself. This is separate from the unit,
 integration or smoke tests in the project, and it is required: code that only compiles and passes
-tests can still be unusable. Ask the user for the deployment target and any access or credentials
-you need. Only the user can waive it ([professional-baseline.md](professional-baseline.md)).
+tests can still be unusable. Name the deployment target and any access or credentials it needs in
+the plan's `End-to-end verification:` line; the plan approval supplies them. Only the user can
+waive it ([professional-baseline.md](professional-baseline.md)).
 
 Deployment for verification is never to production. Use only an isolated environment the user
 approved: contained, reachable only by the developer and unreachable from production. Security is
@@ -36,9 +37,9 @@ create, or list each one that remains in the handoff.
 Respect repository conventions. Repositories deviate from established standards for historical
 reasons you may not know, so do not assume the standard must win. In the plan, list each deviation
 relevant to the work, its risk, and the approach you propose (keep the convention or follow the
-standard), and ask the user to confirm it. Record the decisions in the plan and save reusable ones as
-project lessons, then follow them. For a new project without conventions, follow established
-practice.
+standard) as a row in `## Decisions Made for You`; the plan approval confirms it. Follow the
+decisions; the router saves reusable ones as project lessons. For a new project without
+conventions, follow established practice.
 
 Add logging and telemetry where they help operate and diagnose the change, using the repository's
 existing logging and telemetry conventions. Never log PII, secrets, tokens or credentials.
@@ -66,15 +67,10 @@ The rubric must explicitly cover these dimensions, including the actual acceptan
 - The change working end to end for its users, verified independently.
 - Performance at the expected scale and production readiness.
 
-Measure quality with metric (M) checks wherever a sound measurement exists, aiming for 70% of the
-quality weight: coverage of the changed lines, complexity, duplication and warnings the change
-adds, and benchmarks for any hot path the plan names (see [rubric.md](rubric.md)). Never claim an
-automated proxy measures what it does not. For remaining H criteria the independent evaluator
-provides an advisory 0-7 rating
-(7 is best) and a reason; express likelihood and risk dimensions as avoidance of repeat work,
-regressions or vulnerabilities so 7 is consistently better. Report insufficient evidence rather
-than inventing a rating. A rating
-alone never blocks retention. Material concrete findings block only when linked to an agreed goal
-and accompanied by evidence and impact. Subjective and disputed matters go to the user with the
-final verdict. Independent specialists also examine quality, simplicity, robustness, scalability
-and maintainability in the submitted work; their reports are included in the evaluator's packet.
+Measure quality with metric (M) checks wherever a sound measurement exists: coverage of the changed
+lines, complexity, duplication and warnings the change adds, and benchmarks for any hot path the
+plan names. [rubric.md](rubric.md) has the measurement levels, the metric share and how scores
+decide retention. Never claim an automated proxy measures what it does not. Express likelihood and
+risk dimensions as avoidance of repeat work, regressions or vulnerabilities so 7 is consistently
+better. Independent specialists also examine quality, simplicity, robustness, scalability and
+maintainability in the submitted work; their reports are included in the evaluator's packet.

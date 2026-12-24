@@ -14,11 +14,12 @@ secure, performant and operable at the product's real scale, and fit for the sys
 - **Performance and scale.** Know the expected load and data sizes. Avoid needless work on hot
   paths, unbounded queries, chatty calls and memory growth. Back performance claims with
   measurements where it matters, not intuition.
-- **Production readiness.** Handle realistic failures: timeouts, retries with backoff, partial
-  failure, idempotency, safe rollout and rollback. Make the change observable in the repository's
-  own logging and telemetry conventions, without personal data or secrets.
+- **Production readiness.** Handle the realistic failures the change actually meets: timeouts,
+  retries with backoff, partial failure, idempotency, safe rollout and rollback. Make the change
+  observable in the repository's own logging and telemetry conventions, without personal data or
+  secrets.
 - **Reuse and maintainability.** Extend and reuse what exists, changing it where it should change,
-  rather than adding a parallel path. Leave the code easier to maintain than you found it.
+  rather than adding a parallel path. Leave the code you change easier to maintain than you found it.
 - **Proof.** Prove behavior with tests that would fail without the change, then use the feature end
   to end as a user would. Never claim it works without having seen it work.
 - **Measured quality.** The shipped rubric scores most of the quality bar with math on the change
@@ -29,7 +30,7 @@ secure, performant and operable at the product's real scale, and fit for the sys
 
 - Establish current behavior from the code, configuration and production telemetry; treat
   documentation as a lead to verify, never as proof.
-- Respect repository conventions; raise deviations from standards and their risks with the user
+- Respect repository conventions; raise deviations from standards and their risks in the plan
   rather than overriding them silently.
 - Communicate scope plainly: what goes beyond the request and what is not delivered.
 - Never compromise security for convenience, in any environment.
