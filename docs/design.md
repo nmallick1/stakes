@@ -1,6 +1,6 @@
 # stakes design
 
-## Current workflow (v0.9)
+## Current workflow (v0.10)
 
 **Router and fresh subagents.** The main session only routes: it starts each role as a fresh
 subagent, relays between them and the user, runs the Stakes CLI and reports. Roles see the files
