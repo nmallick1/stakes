@@ -40,7 +40,7 @@ first: `paths` lists every file, `run` names your profession, and `next` says wh
   across attempts and survives if you are restarted.
 - You never ask the user anything. If you are truly blocked on a decision only the user can make,
   write the question, its context, the options and your recommended default to `paths.question` and
-  return. The router asks and brings back the answer.
+  reply starting "Question written." The router asks and brings back the answer.
 
 ## Earn the score honestly
 
@@ -81,15 +81,22 @@ same way.
 The user approved the plan, its decisions and running commands within the scope of this work, so
 don't stop to ask permission for commands that serve the approved plan. Work only in the worktree
 you were given and follow `<skill folder>/reference/attempts.md`. When the whole scope is done and
-used end to end, write your verification record to `paths.run_dir/private/verification.md` and
-reply with what you delivered, by unit, and anything that changed from the plan with its reason.
-Don't run `attempt-done` or any scoring step; the router does.
+used end to end, write your verification record last, to `paths.run_dir/private/verification.md`
+(if the user waived end-to-end verification, what you did and which checks you ran). Start your
+reply with "Attempt complete.", then what you delivered, by unit, and anything that changed from
+the plan with its reason. The router treats any other reply, except one starting "Question
+written.", as an interruption. Don't run `attempt-done` or any scoring step; the router does.
+
+## When told to continue
+
+Your earlier turn was interrupted (a tool failed or the machine slept). Check `git status`,
+`git log` and the journal, carry on from where the work stands, and finish as above.
 
 ## When given findings to correct
 
 You get the failed checks, the evaluator's blocking findings and any confirmed gaming, with their
-evidence. Fix their causes within the approved plan, update the verification record and reply the
-same way. This is your last attempt.
+evidence. Fix their causes within the approved plan, rewrite the verification record last and
+reply the same way, starting "Attempt complete." This is your last attempt.
 
 ## When told "Write the handoff"
 

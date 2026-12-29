@@ -19,12 +19,12 @@ class StakesError(Exception):
     """A user-facing failure: printed as-is, exit code 1."""
 
 
-def git(*args: str, cwd: str | Path) -> str:
+def git(*args: str, cwd: str | Path, strip: bool = True) -> str:
     result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
                             encoding="utf-8", errors="replace")
     if result.returncode != 0:
         raise StakesError(f"git {' '.join(args)} failed: {result.stderr.strip() or result.stdout.strip()}")
-    return result.stdout.strip()
+    return result.stdout.strip() if strip else result.stdout
 
 
 def repo_root(path: str | Path) -> Path:
@@ -358,6 +358,8 @@ def next_step(record: dict) -> str:
         packet = scoring.packet_dir(record["id"], n)
         if not (packet / "checks.json").exists():
             return f"step 4: attempt {n} is snapshotted; run-checks"
+        if scoring.slept_checks(record["id"], n):
+            return f"step 4: the machine slept through checks of attempt {n}; run-checks again"
         if record["work_type"] == "code" and not (packet / "peer-reviews.json").exists():
             return f"step 5: obtain independent specialist reports for attempt {n}, then attach-reviews"
         if not (packet / scoring.VERDICT).exists():
@@ -377,5 +379,7 @@ def next_step(record: dict) -> str:
         return f"step 5: score the independent evaluator's findings for attempt {n}"
     if state.verification_required(record):
         return (f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}: the doer implements, uses the "
-                "result end to end, then attempt-done --verification <file>")
-    return f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}: the doer implements, then attempt-done"
+                "result end to end, writes its record last, then attempt-done --verification "
+                "<run folder>/private/verification.md")
+    return (f"step 4: attempt {record['attempt'] + 1} of {record['max_attempts']}: the doer implements and writes its "
+            "record last, then attempt-done --verification <run folder>/private/verification.md")

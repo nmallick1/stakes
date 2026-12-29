@@ -78,10 +78,10 @@ rerun rather than on a model's opinion.
 - Don't add `gate` yourself: every failed check already blocks retention and gets one correction
   attempt. Keep it when copying shipped or saved criteria that carry it.
 - Checks run in the worktree on the host, not in a sandbox; the user's plan approval covers
-  running them. They must not
-  change tracked files or publish: a check that changes tracked files (for example a formatter not in
-  its check-only mode) fails, because it did not check the attempt as committed. The worktree is
-  reset after every check. They receive `STAKES_PACKET` (the attempt's packet folder),
+  running them. They must be safe to run again (a check the machine slept through reruns), and
+  they must not change tracked files or publish: a check that changes tracked files (for example a
+  formatter not in its check-only mode) fails, because it did not check the attempt as committed.
+  The worktree is reset after every check. They receive `STAKES_PACKET` (the attempt's packet folder),
   `STAKES_RUN`, `STAKES_BASE` (the commit the run started from), and `STAKES_CHECKS` (the
   protected per-run check files). Use Windows PowerShell on Windows and `sh` on
   POSIX. Write every check for that shell; Stakes parses each command with the selected shell before

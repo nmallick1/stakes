@@ -13,8 +13,53 @@ import os
 import shutil
 import signal
 import subprocess
+import threading
+import time
 
 KILL_GRACE_S = 10
+SLEEP_GAP_S = 30  # a wall-clock jump this large between one-second ticks means the machine slept
+
+
+class SleepWatch:
+    """Notices whether the machine slept or hibernated while the block ran, and on Windows asks it
+    not to idle-sleep meanwhile (closing the lid or hibernating still suspends it).
+
+    A thread ticks every second; a suspended machine stops it, so on wake the wall clock has jumped
+    between two ticks. This works whether or not the platform's monotonic clock counts sleep.
+    """
+
+    def __init__(self, clock=time.time, tick: float = 1.0, gap: float = SLEEP_GAP_S):
+        self.clock, self.tick, self.gap = clock, tick, gap
+        self.slept = False
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+
+    def _watch(self) -> None:
+        last = self.clock()
+        while not self._stop.wait(self.tick):
+            now = self.clock()
+            if now - last > self.gap:
+                self.slept = True
+            last = now
+        if self.clock() - last > self.gap:  # a wake just before the block ended
+            self.slept = True
+
+    def __enter__(self) -> "SleepWatch":
+        _stay_awake(True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._stop.set()
+        self._thread.join()
+        _stay_awake(False)
+
+
+def _stay_awake(on: bool) -> None:
+    """Ask Windows to keep the system awake for this thread (ES_CONTINUOUS | ES_SYSTEM_REQUIRED)."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
 
 
 def _windows_shell() -> str:

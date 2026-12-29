@@ -21,6 +21,7 @@ NIT_SEVERITY = 2
 QUALITY_THRESHOLD = 5  # the weighted M score an attempt needs to be retained
 METRIC_SCORE_FLOOR = 2  # and no single M score may fall below this
 CHECK_TIMEOUT_S = 900
+SLEEP_RERUNS = 2  # how often a check the machine slept through runs again
 OUTPUT_TAIL = 4000
 VERDICT = "verdict.json"  # written by the evaluator agent only; the guard hook blocks other writers
 DOER_VERIFICATION = "doer-verification.md"  # the doer's own account: claims for the evaluator to check
@@ -70,11 +71,51 @@ def _require_running(record: dict) -> None:
         raise StakesError(f"run is {record['status']}")
 
 
-def attempt_done(run_id: str, session: str | None, verification: str | None = None) -> dict:
+def _changed_since(record: dict, since: str) -> list[tuple[float, str]]:
+    """Files the attempt changed since `since` (a commit), newest first, with when each was last written."""
+    worktree = Path(record["worktree"])
+    names = git("diff", "-z", "--name-only", since, "--", cwd=worktree, strip=False).split("\0")
+    names += git("ls-files", "-z", "--others", "--exclude-standard", cwd=worktree, strip=False).split("\0")
+    changed = []
+    for name in filter(None, names):
+        try:
+            changed.append((os.lstat(worktree / name).st_mtime, name))
+        except FileNotFoundError:
+            continue  # deleted
+    return sorted(changed, reverse=True)
+
+
+def _require_fresh_record(record: dict, n: int, verified_at: float) -> None:
+    """Refuse work changed after the doer's record, or a correction still carrying the previous record:
+    the attempt is unfinished or was interrupted (for example by the machine sleeping), so it is not counted."""
+    if n > 1 and verified_at <= (packet_dir(record["id"], n - 1) / "meta.json").stat().st_mtime:
+        raise StakesError("the verification record is still the one from the previous attempt, so this correction "
+                          "looks unfinished or interrupted and was not counted. Finish it, rewrite the record last, "
+                          "then run attempt-done again.")
+    newer = [name for changed, name in _changed_since(record, tag(record, n - 1) if n > 1 else record["base"])
+             if changed > verified_at + 1]
+    if newer:
+        raise StakesError("these files changed after the verification record, so the attempt looks unfinished or "
+                          "interrupted and was not counted: " + ", ".join(newer[:5])
+                          + ". Stop anything you left running and delete files it created that aren't part of the "
+                          "work. If the rest are part of finished work, re-check them, rewrite the record last, then "
+                          "run attempt-done again.")
+
+
+def slept_checks(run_id: str, n: int) -> list[str]:
+    """Checks of attempt `n` the machine slept through even after their reruns; they must run again."""
+    return [c["id"] for c in state.read_json(packet_dir(run_id, n) / "checks.json", []) if c.get("slept")]
+
+
+def attempt_done(run_id: str, session: str | None, verification: str | None = None,
+                 verified_at: float | None = None) -> dict:
     """Snapshot the worktree as the next attempt and build the evaluator's evidence packet.
 
-    `verification` is the doer's own record of using the result end to end; the independent
-    evaluator treats it as claims to check, never as evidence.
+    `verification` is the doer's own record of using the result end to end, or of what it did when
+    the user waived that; the independent evaluator treats it as claims to check, never as evidence.
+    `verified_at` is when that record was written: work changed after it is unfinished or was
+    interrupted (for example by the machine sleeping), so it is refused instead of spending an
+    attempt on it.
     """
     with state.run_operation(run_id):
         record = state.get_run(run_id)
@@ -84,10 +125,13 @@ def attempt_done(run_id: str, session: str | None, verification: str | None = No
         if record["attempt"] >= record["max_attempts"]:
             raise StakesError("no attempts left")
         rubric = rubrics.verify_locked(record)
-        if state.verification_required(record) and not (verification and verification.strip()):
-            raise StakesError("use the result end to end as the approved plan says, then pass your record of where it "
-                              "ran, the steps taken and what happened with --verification <file>")
+        if not (verification and verification.strip()):
+            raise StakesError("pass your record with --verification <file>, written after your last change: where the "
+                              "result ran, the steps taken and what happened (if the user waived end-to-end "
+                              "verification, what you did and which checks you ran)")
         n = record["attempt"] + 1
+        if verified_at is not None:
+            _require_fresh_record(record, n, verified_at)
         _commit_all(record["worktree"], f"stakes {run_id}: attempt {n}")
         git("tag", "-f", tag(record, n), cwd=record["worktree"])
         commit = _head(record["worktree"])
@@ -102,8 +146,7 @@ def attempt_done(run_id: str, session: str | None, verification: str | None = No
         state.atomic_write(packet / "diff.patch", diff + "\n")
         files = git("diff", "--name-status", record["base"], commit, cwd=record["worktree"])
         state.atomic_write(packet / "files.txt", files + "\n")
-        if verification and verification.strip():
-            state.atomic_write(packet / DOER_VERIFICATION, verification.strip() + "\n")
+        state.atomic_write(packet / DOER_VERIFICATION, verification.strip() + "\n")
         checks = [c["check"] for c in rubric["criteria"] if isinstance(c.get("check"), str)]
         state.write_json(packet / TAMPERING, tampering.find(record["worktree"], record["base"], commit, checks))
         if n > 1:
@@ -198,14 +241,23 @@ def _execute_checks(rubric: dict, worktree: str, commit: str, env: dict) -> list
     for c in rubric["criteria"]:
         if c["level"] not in rubrics.CODE_LEVELS:
             continue
-        started = time.monotonic()
-        try:
-            exit_code, output = proctree.run(c["check"], worktree, env, c.get("timeout", CHECK_TIMEOUT_S))
-            changed = _source_changes(worktree, commit)
-        finally:
-            _restore(worktree, commit)
+        # a check the machine slept through measured the sleep, not the work: run it again
+        for rerun in range(SLEEP_RERUNS + 1):
+            started = time.monotonic()
+            with proctree.SleepWatch() as watch:
+                try:
+                    exit_code, output = proctree.run(c["check"], worktree, env, c.get("timeout", CHECK_TIMEOUT_S))
+                    changed = _source_changes(worktree, commit)
+                finally:
+                    _restore(worktree, commit)
+            if not watch.slept:
+                break
         result = {"id": c["id"], "passed": exit_code == 0 and not changed, "exit": exit_code,
                   "output": output[-OUTPUT_TAIL:]}
+        if rerun:
+            result["reruns_after_sleep"] = rerun
+        if watch.slept:
+            result["slept"] = True
         if c["level"] == "M" and result["passed"]:
             value = _measured_value(output)
             if value is None:
@@ -240,7 +292,13 @@ def run_checks(run_id: str, session: str | None) -> dict:
         _require_snapshot(record, n, {commit})
         packet = packet_dir(run_id, n)
         if (packet / VERDICT).exists():
-            raise StakesError("the evaluator has already reviewed this packet; checks cannot be rerun")
+            if not slept_checks(run_id, n):
+                raise StakesError("the evaluator has already reviewed this packet; checks cannot be rerun")
+            # the verdict saw checks that measured the machine's sleep; a fresh evaluator reviews the
+            # rerun and verifies end to end again, so its verdict governs
+            set_aside = _set_aside_verdict(run_id, n)
+            set_aside.parent.mkdir(parents=True, exist_ok=True)
+            (packet / VERDICT).replace(set_aside)
         results = _execute_checks(rubric, worktree, commit, _check_env(record, packet))
         rubrics.verify_locked(record)
         state.write_json(packet / "checks.json", results)
@@ -248,6 +306,7 @@ def run_checks(run_id: str, session: str | None) -> dict:
         return {"attempt": n, "checks": [{k: r[k] for k in ("id", "passed", "exit", "value", "score") if k in r}
                                          for r in results],
                 "timed_out": [r["id"] for r in results if r.get("timed_out")],
+                "slept": [r["id"] for r in results if r.get("slept")],
                 "changed_source": [r["id"] for r in results if r.get("changed_source")]}
 
 
@@ -280,6 +339,15 @@ def attach_reviews(run_id: str, reviews: dict, session: str | None) -> dict:
 
 def waiver_path(run_id: str) -> Path:
     return state.run_dir(run_id) / "private" / "waiver.md"
+
+
+def _set_aside_verdict(run_id: str, n: int) -> Path:
+    """A free path, outside the packet a fresh evaluator reads, for a verdict built on slept-through checks."""
+    folder = state.run_dir(run_id) / "verdicts"
+    count = 1
+    while (path := folder / f"attempt-{n}-before-recheck-{count}.json").exists():
+        count += 1
+    return path
 
 
 def reported_verification_outcome(record: dict) -> str | None:
@@ -542,6 +610,9 @@ def score(run_id: str, session: str | None) -> dict:
         checks = state.read_json(packet / "checks.json", None)
         if checks is None:
             raise StakesError("checks have not run for this attempt; run run-checks")
+        if slept_checks(run_id, n):
+            raise StakesError("the machine slept through some checks; they measured the sleep, not the work. "
+                              "Run run-checks again before scoring.")
         if record["work_type"] == "code" and not _valid_reviews(state.read_json(packet / "peer-reviews.json", None)):
             raise StakesError("independent specialist reports are missing; run attach-reviews")
         result = evaluate_reviewed(rubric, checks, verdict, brief_path(run_id).read_text(encoding="utf-8"),

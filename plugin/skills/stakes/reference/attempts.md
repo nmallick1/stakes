@@ -19,33 +19,56 @@ and the brief behind them, are fixed.
      security rules in [coding-profile.md](coding-profile.md).
    - If the work needs a change outside the approved plan, make it only when the agreed scope
      requires it, and record it with its reason in the journal for the handoff, so no expansion is
-     silent. If it changes the approach materially, stop and return a question instead. If a
-     criterion or check blocks something the work legitimately needs, stop and write a question to
-     `paths.question` naming the criterion, what it blocks, why, and the smallest revision that
+     silent. If it changes the approach materially, stop and write a question to `paths.question`
+     instead. If a criterion or check blocks something the work legitimately needs, stop and write
+     a question there naming the criterion, what it blocks, why, and the smallest revision that
      would allow it; don't work around it. The rubric and plan are fixed now, so the user decides
-     whether to continue within them or start another run.
+     whether to continue within them or start another run. Start a reply that asks a question with
+     "Question written."
 2. Write your record of where it ran, the steps you took, what happened, the resources you created,
    and the reason, with evidence, for any test, setting or suppression you changed, to
-   `private/verification.md` in the run folder, and reply to the router.
+   `private/verification.md` in the run folder, and reply to the router. If the user waived
+   end-to-end verification, record what you did and which checks you ran instead. Write it last:
+   Stakes refuses an attempt with files changed after the record, as unfinished. Start your reply
+   with "Attempt complete."
 3. On a correction, fix the causes of the failed checks and blocking findings without changing the
-   approved approach, update the record and reply again.
+   approved approach, rewrite the record last and reply again, starting "Attempt complete."
+
+Note each finished unit in the journal as you go, so a fresh doer can pick up after an
+interruption.
 
 ## The router
+
+An attempt is counted when `attempt-done` snapshots it, so snapshot only finished work. Treat the
+doer's reply as done only when it starts "Attempt complete." A reply starting "Question written."
+goes to the question steps below. Anything else (an error, an empty or cut-off reply, for example
+after the machine slept or hibernated) is an interruption, not an attempt; so is an `attempt-done`
+refusal for an unfinished record. Message the doer to continue, or, if it is gone, start a fresh
+doer with the instructions you gave the first plus "Continue implementing the approved plan in
+`<worktree>`; your commits and journal hold your progress." For a correction, add the findings you
+gave it and "This is your last attempt." If the next try is interrupted or refused again, pause
+with the reason. Reviewers and the evaluator likewise: a cut-off, empty or failed reply is not a
+report. Start a fresh one with the same instructions; a fresh evaluator overwrites any
+`verdict.json` the cut-off one left (never edit it yourself), and a verdict counts only once an
+evaluator replies with its path. Pause after a second failure in a row.
 
 For each attempt the doer reports done:
 
 1. `STAKES attempt-done --run <id> --verification <run folder>/private/verification.md`. It commits
    and tags the attempt and builds the evaluator's packet, including `tampering.json`.
-2. `STAKES run-checks --run <id>`. Checks run on the snapshot; the worktree is reset after each.
+2. `STAKES run-checks --run <id>`. Checks run on the snapshot; the worktree is reset after each. A
+   check the machine slept through runs again on its own; if `slept` still lists one, run
+   `run-checks` again before going on. If it still does, pause: "the machine keeps sleeping during
+   checks; keep it awake, then `/stakes resume <id>`".
 3. For coding work, start independent fresh-context `reviewer` subagents for quality, simplicity,
    robustness, scalability and long-term maintainability, one per perspective, on models chosen as
    the skill's **Models for subagents** says. Give each the packet and worktree paths, not the plan
    or journal. Put their complete verbatim reports in a temporary JSON file with exactly the keys
    `quality`, `simplicity`, `robustness`, `scalability`, `maintainability`, run
    `STAKES attach-reviews --run <id> --file <file>` and delete the file.
-4. Whatever the checks showed, start a fresh-context `evaluator` with only
-   "Evaluate the stakes packet at `<packet path>`. The doer ran on `<doer model>`. Start your
-   subagents on `<evaluator model>`." on the model you chose for it. It writes the packet's
+4. Whatever the checks showed (once none is listed as `slept`), start a fresh-context `evaluator`
+   with only "Evaluate the stakes packet at `<packet path>`. The doer ran on `<doer model>`. Start
+   your subagents on `<evaluator model>`." on the model you chose for it. It writes the packet's
    `verdict.json`; never write or alter it. Unless the user waived end-to-end verification, the
    evaluator uses the result through its own subagents, in the worktree without changing it and
    only in the environment the user approved. If verification is `blocked`, don't score. Retry a
@@ -77,5 +100,5 @@ two choices:
   follow `restart <id>` in the skill's route table; the old run is marked superseded. Give the new
   rubric author the user's own words about the change and the old criterion ID.
 
-Tool, network and platform failures are not attempts. Pause with the reason and resume after the
-failure is resolved.
+Tool, network and platform failures are not attempts. Pause with the reason when the same failure
+repeats or needs the user, and resume after it is resolved.

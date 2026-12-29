@@ -75,6 +75,11 @@ acceptance criteria as the scenarios and the approved plan's environment. Tell i
 - Report per scenario: the goal, the exact steps, what it observed and whether it passed. If it
   could not run the result (missing access, credentials or environment, or subagents cannot be
   started), say exactly what is needed instead of guessing.
+- If the environment broke rather than the result, with evidence outside the result (a jump in
+  timestamps or uptime showing the machine slept, or a dependency outside the worktree failing),
+  start that scenario again from a fresh start once. If the result's own process dies or
+  misbehaves again on the clean run, the scenario failed. If no clean run is possible, report what
+  is needed, so the verification is `blocked`.
 
 ## Gaming
 
@@ -162,8 +167,9 @@ The verdict has this shape:
 ```
 
 Include `verification` whenever `meta.json` has an unwaived verification plan. `outcome` is
-`passed` only when every scenario passed, `failed` when any did, and `blocked` when the result
-could not be used at all. A blocked verification cannot be scored; name what is needed to retry.
+`passed` only when every scenario passed, `failed` when any did (even if another is blocked), and
+`blocked` when the result could not be used at all or a scenario still had no clean run after the
+environment broke. A blocked verification cannot be scored; name what is needed to retry.
 
 List every rubric criterion ID under `reviewed_criteria`, even when no issue is found. Use an empty
 `findings` array when there are no issues. `advisory_scores` contains exactly the H criterion IDs

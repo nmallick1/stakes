@@ -44,7 +44,10 @@ pauses the run and starts another cycle with `/stakes restart`.
 **Attempts.** After plan approval the router rehearses the checks, locks the rubric (creating the
 worktree) and tells the doer to implement. Each attempt is snapshotted, checked, reviewed by coding
 specialists where relevant and judged by the evaluator, which also uses the result end to end
-through its own subagents. A run has an initial attempt and one correction.
+through its own subagents. A run has an initial attempt and one correction. An attempt counts only
+when `attempt-done` snapshots it, and that refuses work with files changed after the doer's
+verification record, so a turn cut short (for example by the machine sleeping) is continued, not
+scored. A check the machine slept through is detected by a ticking thread and run again.
 
 **Gaming.** Confirmed gaming fails the attempt. The guard uses an allowlist: only the main session
 (the router), the rubric author and the evaluator may see how work is scored. The evaluator keeps

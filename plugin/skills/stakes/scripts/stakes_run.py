@@ -66,9 +66,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--run", required=True)
     c.add_argument("--with-plan", action="store_true",
                    help="also present the plan written for a revised rubric, so one reply approves both")
-    c = sub.add_parser("attempt-done", help="snapshot the next attempt with your end-to-end verification record")
+    c = sub.add_parser("attempt-done", help="snapshot the next attempt once the doer's record is written last")
     c.add_argument("--run", required=True)
-    c.add_argument("--verification", help="file with where you used the result, the steps and what happened")
+    c.add_argument("--verification", required=True,
+                   help="the doer's record: where it used the result, the steps and what happened, or, when "
+                        "end-to-end verification is waived, what it did and which checks it ran")
     c = sub.add_parser("present-waiver", help="show the user's request to skip end-to-end verification for confirmation")
     c.add_argument("--run", required=True)
     c.add_argument("--user-words", required=True, help="the user's own words asking to skip it")
@@ -188,8 +190,8 @@ def _dispatch(args, session: str | None):
             shipped.update(rubric.metric_share_note(shipped["criteria"]))
         return {"path": str(path), "exists": path.exists(), "builtin": shipped}
     if cmd == "attempt-done":
-        record = Path(args.verification).read_text(encoding="utf-8") if args.verification else None
-        return scoring.attempt_done(args.run, session, record)
+        path = Path(args.verification)
+        return scoring.attempt_done(args.run, session, path.read_text(encoding="utf-8"), path.stat().st_mtime)
     if cmd == "present-waiver":
         return _show(scoring.present_waiver(args.run, args.user_words, session))
     if cmd == "waive-verification":

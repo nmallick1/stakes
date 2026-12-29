@@ -1242,6 +1242,116 @@ class AttemptLoopTest(PluginTest):
         self.assertEqual(result["timed_out"], ["acs"])
         self.assertFalse((Path(run["worktree"]) / "artifact.txt").exists())
 
+    def test_work_changed_after_the_verification_record_is_not_counted_as_an_attempt(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
+        work = Path(run["worktree"]) / "work.txt"
+        work.write_text("half done")
+        record = self.tmp / "verification.md"
+        record.write_text(DOER_RECORD, encoding="utf-8")
+        os.utime(record, (work.stat().st_mtime - 60,) * 2)
+        code, out, err = self.cli("attempt-done", "--run", run["id"], "--verification", str(record))
+        self.assertEqual(code, 1)
+        self.assertIn("not counted", err)
+        self.assertIn("work.txt", err)
+        self.assertEqual((state.get_run(run["id"])["attempt"], state.get_run(run["id"])["pending"]), (0, None))
+        tracked = Path(run["worktree"]) / "a.txt"
+        tracked.write_text("edited")
+        os.utime(record, (work.stat().st_mtime + 5,) * 2)
+        os.utime(tracked, (work.stat().st_mtime + 60,) * 2)
+        code, _, err = self.cli("attempt-done", "--run", run["id"], "--verification", str(record))
+        self.assertEqual(code, 1)
+        self.assertIn("a.txt", err)
+        for i in range(6):
+            (Path(run["worktree"]) / f" spaced {i}.txt").write_text("x")
+            os.utime(Path(run["worktree"]) / f" spaced {i}.txt", (work.stat().st_mtime + 60 + i,) * 2)
+        code, _, err = self.cli("attempt-done", "--run", run["id"], "--verification", str(record))
+        self.assertIn(" spaced 5.txt", err)
+        self.assertNotIn("a.txt", err)  # only the five newest are listed
+        for i in range(6):
+            (Path(run["worktree"]) / f" spaced {i}.txt").unlink()
+        os.utime(record, (work.stat().st_mtime + 120,) * 2)
+        code, out, err = self.cli("attempt-done", "--run", run["id"], "--verification", str(record))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["attempt"], 1)
+
+    def test_a_check_the_machine_slept_through_runs_again(self):
+        runs_file = self.tmp / "check-runs.txt"
+        counts = python_command(f"open(r'{runs_file}', 'a').write('x')")
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"], check=counts)])
+        runs_file.unlink()
+        scoring.attempt_done(run["id"], None, DOER_RECORD)
+
+        class SleptOnce:
+            made = 0
+
+            def __enter__(self):
+                SleptOnce.made += 1
+                self.slept = SleptOnce.made == 1
+                return self
+
+            def __exit__(self, *exc):
+                return None
+
+        with unittest.mock.patch.object(proctree, "SleepWatch", SleptOnce):
+            result = scoring.run_checks(run["id"], None)
+        self.assertEqual(runs_file.read_text(), "xx")
+        self.assertEqual(result["slept"], [])
+        self.assertTrue(result["checks"][0]["passed"])
+        checks = state.read_json(scoring.packet_dir(run["id"], 1) / "checks.json", [])
+        self.assertEqual(checks[0]["reruns_after_sleep"], 1)
+
+    def test_a_correction_still_carrying_the_previous_record_is_not_counted(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
+        self.assertEqual(self.attempt(run["id"], {}, verified=False)["decision"], "continue")
+        (Path(run["worktree"]) / "work.txt").write_text("corrected")
+        previous = (scoring.packet_dir(run["id"], 1) / "meta.json").stat().st_mtime
+        os.utime(Path(run["worktree"]) / "work.txt", (previous + 60,) * 2)
+        with self.assertRaisesRegex(runs.StakesError, "one from the previous attempt"):
+            scoring.attempt_done(run["id"], None, DOER_RECORD, previous - 1)
+        with self.assertRaisesRegex(runs.StakesError, "work.txt"):
+            scoring.attempt_done(run["id"], None, DOER_RECORD, previous + 0.5)
+        self.assertEqual(state.get_run(run["id"])["attempt"], 1)
+        state.update_run(run["id"], lambda r: r["verification"].update(waived_by_user="I'll test it"))
+        self.assertIn("attempt-done --verification", runs.next_step(state.get_run(run["id"])))
+
+    def test_a_check_still_slept_through_after_its_reruns_blocks_scoring(self):
+        run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
+        scoring.attempt_done(run["id"], None, DOER_RECORD)
+
+        class AlwaysSlept:
+            slept = True
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return None
+
+        with unittest.mock.patch.object(proctree, "SleepWatch", AlwaysSlept):
+            self.assertEqual(scoring.run_checks(run["id"], None)["slept"], ["acs"])
+        scoring.attach_reviews(run["id"], PEER_REPORTS, None)
+        self.assertIn("slept through checks", runs.next_step(state.get_run(run["id"])))
+        with self.assertRaisesRegex(runs.StakesError, "slept through some checks"):
+            self.judge(run["id"], 1, {})
+        scoring.run_checks(run["id"], None)
+        self.assertEqual(scoring.slept_checks(run["id"], 1), [])
+        self.assertFalse((scoring.packet_dir(run["id"], 1) / scoring.VERDICT).exists())
+        self.assertTrue((state.run_dir(run["id"]) / "verdicts" / "attempt-1-before-recheck-1.json").exists())
+        self.assertEqual(self.judge(run["id"], 1, {})["decision"], "retained")
+
+    def test_sleep_watch_notices_a_wall_clock_jump_between_ticks(self):
+        times = iter([0.0] + [100.0 + i for i in range(100000)])
+        with proctree.SleepWatch(clock=lambda: next(times), tick=0.001) as slept:
+            time.sleep(0.05)
+        self.assertTrue(slept.slept)
+        woke_at_end = iter([0.0, 100.0])
+        with proctree.SleepWatch(clock=lambda: next(woke_at_end), tick=60) as late:
+            pass
+        self.assertTrue(late.slept)
+        with proctree.SleepWatch(tick=0.01) as awake:
+            time.sleep(0.05)
+        self.assertFalse(awake.slept)
+
     def test_protected_rubric_check_files_run_and_are_bound_to_the_lock(self):
         run_id = self.new_run()["id"]
         checks = rubric.checks_dir(run_id)

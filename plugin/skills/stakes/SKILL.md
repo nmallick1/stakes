@@ -191,7 +191,8 @@ and continue at `next`.
 5. **Prepare.** After `confirm-plan`: `STAKES preflight-checks --run <id>`. It rehearses the
    rubric's checks at the original base; expected failures are fine. If a check itself is broken
    (missing command, bad argument, timeout), send the output to the rubric author to fix the
-   command once (criteria can't change) and preflight again. If a check is still broken, pause with
+   command once (criteria can't change) and preflight again. A check listed as `slept` isn't
+   broken; just preflight again. If a check is still broken, pause with
    the reason. Then `STAKES lock-rubric --run <id>` and, if the rubric has general criteria,
    `STAKES save-rubric --run <id>`. The worktree in `paths.worktree`
    doesn't exist until `lock-rubric` creates it; preflight uses its own disposable copy. You don't
@@ -224,7 +225,11 @@ rubric is locked so that preflight can fix a broken one; fix only those prefligh
 
 ## When something outside the work fails
 
-A tool, network, permission or platform failure is not an attempt. Run
-`STAKES pause --run <id> --reason "<what failed>"`, tell the user and stop. They continue with
-`/stakes resume <id>`. If progress needs a user decision, have the agent write it to
-`paths.question`, run `STAKES present-question --run <id>`, show it and wait.
+A tool, network, permission or platform failure is not an attempt. If any agent's reply is cut off,
+empty or an error (for example after the machine slept), message it to continue, or start a fresh
+one with the same instructions plus "Continue; the files and journal hold your progress." Present
+or act on a reply only once it is complete; during attempts, follow
+[reference/attempts.md](reference/attempts.md). Pause after a second interruption in a row, or
+when a failure needs the user: run `STAKES pause --run <id> --reason "<what failed>"`, tell the
+user and stop. They continue with `/stakes resume <id>`. If progress needs a user decision, have
+the agent write it to `paths.question`, run `STAKES present-question --run <id>`, show it and wait.
