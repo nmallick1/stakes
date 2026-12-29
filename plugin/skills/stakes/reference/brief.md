@@ -75,5 +75,6 @@ The section names and line forms below are checked by `STAKES check-brief`.
    question, record the recommended choice as `Default:`; the router lists it with the rubric and
    the doer includes it in the plan's decisions. When the user's answer replaces a default, write
    it as `Answer:` on that line.
-   Once attempts start the brief is fixed so scores stay comparable; a changed requirement needs a
-   new run.
+   Once the user approves the plan the brief is fixed so scores stay comparable; a changed
+   requirement needs a new run. Before then, the user may change it; the router brings their change
+   to you.

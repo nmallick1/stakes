@@ -89,6 +89,9 @@ rerun rather than on a model's opinion.
   may run for up to 900 seconds unless the criterion sets `timeout`.
 - Nobody may weaken a check after locking, and the doer never edits one. Reviewers examine the
   checks, including whether the doer could pass them without doing the work.
+- Write checks for the work's real shape. A check that limits which files may change, or what the
+  deliverable may link to, must allow what the deliverable legitimately needs, such as local images
+  or assets a document links to. The measurement review looks for this.
 - Where meaningful checks do not exist, write new check scripts and calibration data under
   `paths.checks`, never in the worktree or `private/`. Reference files through `STAKES_CHECKS` in
   each check command. Keep hidden scenarios in `paths.checks/hidden`; the doer and reviewers cannot
@@ -175,6 +178,7 @@ task criteria in the rubric, not by showing `brief.md`. Changes come back to you
 After the plan is approved the router runs `STAKES preflight-checks`, which rehearses the checks
 on a disposable worktree at the original base and reports output without scoring. An expected
 failing test is not a broken check. A missing command, dependency, invalid argument or timeout
-is: when the router sends one back, fix the `check` or `timeout` only. Criteria, weights, anchors
-and points are what the user approved and can't change. A check for a new file or behavior may
-only become meaningful after implementation; don't weaken the bar to make the baseline pass.
+is: when the router sends one back, fix the `check` or `timeout` only. After the user approves
+the rubric, criteria, weights, anchors and points change only at the user's request, and only
+until they approve the plan. A check for a new file or behavior may only become meaningful after
+implementation; don't weaken the bar to make the baseline pass.

@@ -59,9 +59,13 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--all", action="store_true")
     c.add_argument("--cwd", default=".")
 
-    for name in ("show", "resume", "check-brief", "check-plan", "present-rubric", "approve-rubric", "present-plan", "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks", "lock-rubric", "save-rubric",
+    for name in ("show", "resume", "check-brief", "check-plan", "approve-rubric", "present-plan", "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks", "lock-rubric", "save-rubric",
                  "run-checks", "score"):
         sub.add_parser(name).add_argument("--run", required=True)
+    c = sub.add_parser("present-rubric", help="show the rubric for approval")
+    c.add_argument("--run", required=True)
+    c.add_argument("--with-plan", action="store_true",
+                   help="also present the plan written for a revised rubric, so one reply approves both")
     c = sub.add_parser("attempt-done", help="snapshot the next attempt with your end-to-end verification record")
     c.add_argument("--run", required=True)
     c.add_argument("--verification", help="file with where you used the result, the steps and what happened")
@@ -154,9 +158,10 @@ def _dispatch(args, session: str | None):
             raise ValueError("plan fails its checks:\n- " + "\n- ".join(errors))
         return {"ok": True}
     if cmd == "present-rubric":
-        record = rubric.present(args.run, session)
-        return {**_show(record), "approval_needed": record["approval_needed"],
-                **rubric.metric_share_note(rubric.load(args.run)["criteria"])}
+        record = rubric.present(args.run, session, args.with_plan)
+        shown = {**_show(record), "approval_needed": record["approval_needed"],
+                 **rubric.metric_share_note(rubric.load(args.run)["criteria"])}
+        return {**shown, "commands_note": brief.COMMAND_SCOPE_NOTE} if args.with_plan else shown
     if cmd == "approve-rubric":
         return _show(rubric.approve(args.run, session))
     if cmd == "present-plan":

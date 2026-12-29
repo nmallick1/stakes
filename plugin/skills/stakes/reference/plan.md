@@ -99,5 +99,10 @@ a material gap produces substandard work, so keep improving it before you return
    the plan. Don't spend rounds on nits.
 3. Reply to the router; it presents the plan. When it returns with the user's changes, revise,
    re-review what changed materially, and reply again.
-4. Implement nothing until the router tells you the plan is approved. Once attempts start the plan
-   is fixed; a different approach needs a new run.
+4. Don't bend the plan around the rubric. When the request, the user's change or a sound plan needs
+   something a criterion or check doesn't allow (a file it won't let change, an asset it won't let
+   the deliverable link to), name the criterion, what it blocks and the smallest revision that would
+   allow it, in your reply under "Rubric changes needed". Plan for the revised rubric, not around
+   it; the router has the user decide. Never change the rubric yourself.
+5. Implement nothing until the router tells you the plan is approved. Once it is approved the plan
+   and rubric are fixed; a different approach needs a new run.

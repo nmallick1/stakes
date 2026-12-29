@@ -109,14 +109,24 @@ def ensure_worktree(record: dict) -> None:
 
 
 def restart(run_id: str, session: str | None) -> dict:
-    """Start a new run at the original base, leaving the previous result intact."""
+    """Start a new run at the original base, leaving the previous result intact.
+
+    A paused run can restart once its plan is approved, because only a new run can change its rubric
+    or plan; it is then superseded, so it no longer awaits anything.
+    """
     with state.run_operation(run_id):
         previous = state.get_run(run_id)
-        if previous["status"] not in ("retained", "fired"):
-            raise StakesError("only a finished run can be restarted; resume a paused run instead")
+        fixed = previous["status"] == "paused" and previous.get("plan_hash")
+        if previous["status"] not in ("retained", "fired") and not fixed:
+            raise StakesError("only a finished run, or a paused run whose plan is approved, can be restarted; "
+                              "before plan approval, change the rubric or plan in the run itself")
         task = (state.run_dir(run_id) / "raw.md").read_text(encoding="utf-8")
-        return start(task, previous["description"], previous["work_type"], previous["repo_path"], session,
-                     previous["profile"], base_override=previous["base"], restarted_from=run_id)
+        new = start(task, previous["description"], previous["work_type"], previous["repo_path"], session,
+                    previous["profile"], base_override=previous["base"], restarted_from=run_id)
+        if fixed:
+            state.update_run(run_id, lambda r: r.update(status="superseded", reason=f"restarted as {new['id']}",
+                                                        pending_approval=None))
+        return new
 
 
 def delete_run(run_id: str) -> dict:
@@ -128,7 +138,7 @@ def delete_run(run_id: str) -> dict:
         record = state.get_run(run_id)
         if record["status"] == "in_progress":
             raise StakesError("an in-progress run cannot be deleted; pause or finish it first")
-        if record["status"] not in ("paused", "retained", "fired"):
+        if record["status"] not in ("paused", "retained", "fired", "superseded"):
             raise StakesError(f"run {run_id} has unexpected status {record['status']!r}")
         registry = state.load_registry()
         dependents = []
@@ -264,7 +274,7 @@ def dismiss_pending(run_id: str, session: str | None) -> dict:
             raise ValueError("no response is pending")
         state.require_presentable(record, stage)
         def change(r: dict) -> None:
-            r[f"{stage}_presented_hash"] = None
+            r[f"{stage}_presented_hash"] = r["plan_shown_hash"] = None
             r["pending_approval"] = None
             r["status"], r["reason"] = "in_progress", ""
             state.remember_session(r, session)
@@ -304,6 +314,12 @@ def next_step(record: dict) -> str:
             elif pending == "rubric":
                 text = brief.brief_path(record["id"]).read_text(encoding="utf-8")
                 current = rubric.approval_fingerprint(rubric.load(record["id"]), brief.digest(text))
+                if record.get("plan_shown_hash"):
+                    if brief.presentable_plan_digest(record["id"]) != record["plan_shown_hash"]:
+                        current = None
+                    elif current == record.get("rubric_presented_hash"):
+                        return ("waiting for the user's reply to the rubric and plan, shown together; relay "
+                                "requested changes, or on approval run approve-rubric, then confirm-plan")
             else:
                 current = brief.plan_presentation_fingerprint(record)
                 if brief.digest(brief.brief_path(record["id"]).read_text(encoding="utf-8")) != record["brief_hash"]:
@@ -314,6 +330,12 @@ def next_step(record: dict) -> str:
         except (ValueError, FileNotFoundError, TypeError):
             pass
         return f"the presented {pending} or its inputs changed; present the updated {pending} again"
+    if record.get("plan_hash") or record.get("pending") or record["attempt"]:
+        try:
+            brief.verify_plan(record)
+        except (ValueError, FileNotFoundError):
+            return ("the approved brief, rubric or plan changed after plan approval, when they are fixed; "
+                    "restore it, or pause the run and start another cycle with /stakes restart")
     try:
         current = rubric.approval_fingerprint(rubric.load(record["id"]), record["brief_hash"] or "")
     except (ValueError, FileNotFoundError):
@@ -328,8 +350,6 @@ def next_step(record: dict) -> str:
     try:
         brief.verify_plan(record)
     except (ValueError, FileNotFoundError):
-        if record.get("pending") or record["attempt"]:
-            return "the approved plan changed after work started; restore it or start a new run"
         return "step 2: present-plan, relay the user's reply, then confirm-plan"
     if not record.get("rubric_hash"):
         return "step 3: run preflight-checks, fix any broken check command, then lock-rubric"

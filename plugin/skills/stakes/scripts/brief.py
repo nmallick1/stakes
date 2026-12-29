@@ -152,8 +152,6 @@ def plan_path(run_id: str) -> Path:
     return state.run_dir(run_id) / "private" / "plan.md"
 
 
-
-
 PLAN_SECTIONS = ("Summary", "Risks and Changes Ahead", "Decisions Made for You", "Detailed Plan", "Commands",
                  "Independent Review")
 COMMAND_SCOPE_NOTE = ("More commands may be needed as the work proceeds. Approving this plan also approves "
@@ -200,11 +198,16 @@ def _plan_data(record: dict) -> tuple[str, str]:
         if (git("rev-parse", "HEAD", cwd=record["worktree"]) != record["base"]
                 or git("status", "--porcelain", cwd=record["worktree"])):
             raise ValueError("the worktree changed before plan approval; approve the plan before implementation")
+    return presentable_plan_digest(run_id), approved
+
+
+def presentable_plan_digest(run_id: str) -> str:
+    """The plan's digest, once it has everything the user reads."""
     text = plan_path(run_id).read_text(encoding="utf-8")
     errors = plan_errors(text)
     if errors:
         raise ValueError("\n".join(errors))
-    return digest(text), approved
+    return digest(text)
 
 
 def plan_presentation_fingerprint(record: dict) -> str:
@@ -218,13 +221,12 @@ def present_plan(run_id: str, session: str | None) -> dict:
     with state.run_operation(run_id):
         record = state.get_run(run_id)
         state.require_presentable(record, "plan")
-        if record.get("pending") or record["attempt"]:
-            raise ValueError("attempts have started; a changed approach requires a new run")
+        state.require_plan_open(record)
         new, approved = _plan_data(record)
 
         def change(r: dict) -> None:
             r["plan_hash"] = r["approved_rubric_hash"] = None
-            r["rubric_hash"] = r["preflight_hash"] = None
+            r["rubric_hash"] = r["preflight_hash"] = r["plan_shown_hash"] = None
             state.wait_for_approval(r, "plan", new + ":" + approved)
             state.remember_session(r, session)
         return state.update_run(run_id, change)
@@ -234,8 +236,7 @@ def confirm_plan(run_id: str, session: str | None) -> dict:
     """Freeze the independently reviewed plan, with its permission to run commands, after the user approves it."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
-        if record.get("pending") or record["attempt"]:
-            raise ValueError("attempts have started; a changed approach requires a new run")
+        state.require_plan_open(record)
         new, approved = _plan_data(record)
 
         def change(r: dict) -> None:

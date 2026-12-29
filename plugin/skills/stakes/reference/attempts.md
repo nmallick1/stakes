@@ -19,7 +19,11 @@ and the brief behind them, are fixed.
      security rules in [coding-profile.md](coding-profile.md).
    - If the work needs a change outside the approved plan, make it only when the agreed scope
      requires it, and record it with its reason in the journal for the handoff, so no expansion is
-     silent. If it changes the approach materially, stop and return a question instead.
+     silent. If it changes the approach materially, stop and return a question instead. If a
+     criterion or check blocks something the work legitimately needs, stop and write a question to
+     `paths.question` naming the criterion, what it blocks, why, and the smallest revision that
+     would allow it; don't work around it. The rubric and plan are fixed now, so the user decides
+     whether to continue within them or start another run.
 2. Write your record of where it ran, the steps you took, what happened, the resources you created,
    and the reason, with evidence, for any test, setting or suppression you changed, to
    `private/verification.md` in the run folder, and reply to the router.
@@ -61,6 +65,17 @@ Only the user can waive end-to-end verification. If they ask to skip it, run
 their reply; record it with `STAKES waive-verification --run <id>` only after they confirm. Never
 waive it on anyone's behalf, and never waive a failure the evaluator observed: that is fixed in the
 next attempt.
+
+If the doer reports a criterion blocking legitimate work, run `STAKES present-question --run <id>`
+and show the question: which criterion, what it blocks, why, and the smallest revision that would
+allow it. The rubric and plan can't change in this run, so nobody loosens the bar mid-run. Offer
+two choices:
+
+- **Continue within the current rubric:** record the user's words in the journal, run
+  `STAKES resolve-question --run <id>` and relay the answer to the doer.
+- **Start another cycle:** run `STAKES pause --run <id> --reason "<criterion> blocks <what>"`, then
+  follow `restart <id>` in the skill's route table; the old run is marked superseded. Give the new
+  rubric author the user's own words about the change and the old criterion ID.
 
 Tool, network and platform failures are not attempts. Pause with the reason and resume after the
 failure is resolved.

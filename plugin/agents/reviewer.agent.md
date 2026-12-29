@@ -52,8 +52,8 @@ or against the repository's conventions without saying so. The user approves the
 gap here becomes a surprise later.
 
 When reviewing a rubric or a plan's checks: does each check measure its criterion, could the doer
-weaken or game it after locking, does it change tracked files or publish, and does it suit the
-selected shell?
+weaken or game it after locking, does it block what the deliverable legitimately needs, does it
+change tracked files or publish, and does it suit the selected shell?
 
 Rules:
 

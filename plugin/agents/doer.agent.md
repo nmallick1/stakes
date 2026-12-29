@@ -71,7 +71,7 @@ choice a senior practitioner can decide with an informed default, and list the c
 Run `STAKES check-plan --run <id>` and fix what it reports; the router can't present a plan that
 fails it. Have it independently reviewed and revise until it is sound (see plan.md), check it
 again, then reply with a short summary: what will be delivered, scope changes, the decisions made
-for the user, the top risks and anything unresolved.
+for the user, the top risks, any rubric changes needed and anything unresolved.
 
 If the router returns with the user's changes, revise, re-review material changes and reply the
 same way.

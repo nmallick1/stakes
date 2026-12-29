@@ -46,7 +46,7 @@ by hand: the runner fingerprints and locks its state, so hand edits make it refu
 | `list` | `STAKES list` and show the output as is. |
 | `list all` | `STAKES list --all` and show the output as is. |
 | `resume <id>` | `STAKES resume --run <id>` and continue at `next`. If a reply is pending, show the current artifact again and wait. |
-| `restart <id>` | `STAKES restart --run <id>`. A new run at the original base with the same professional, without the prior work; the old run stays. Follow **The loop** from step 3. |
+| `restart <id>` | `STAKES restart --run <id>`. A new run at the original base with the same professional, without the prior work. It works on a finished run, or a paused one whose plan was approved (pause it first); that one is marked superseded. Follow **The loop** from step 3. If the user restarted to change a criterion, give the rubric author their own words about it and the old run's criterion ID. |
 | `delete <id>` | `STAKES delete --run <id>`. Removes the run record, private files and clean worktree. Refuses in-progress runs and worktrees with uncommitted changes. The Git branch, attempt tags and learned memory stay. |
 | `feedback <id> <lesson>` | `STAKES memory-add --source human --scope project --run <id> --lesson "<lesson>"`. Confirm it was saved and takes precedence over evaluator lessons. |
 | `memory` | `STAKES memory-show` and show it. |
@@ -130,8 +130,30 @@ On the next message, run `STAKES show --run <id>` and read the reply in context,
 
 - **Approval:** `STAKES approve-rubric --run <id>` or `STAKES confirm-plan --run <id>`, and go on.
 - **Changes:** relay the user's own words to the agent that wrote the artifact. It revises,
-  re-reviews only what changed materially, and you present again and wait. If the same points are
-  still open after two rounds, list them and ask the user how they want to settle them.
+  re-reviews only what changed materially, and you present again and wait (after a combined
+  presentation, with `present-rubric --with-plan`). If the same points are still open after two
+  rounds, list them and ask the user how they want to settle them.
+- **A rubric change:** before any plan exists, a rubric change is **Changes**. Once the plan is
+  written, the rubric can still change until the user approves the plan. When the user asks for a
+  change, or the doer's reply lists "Rubric changes needed" (for example, the deliverable must
+  link to local images but a check allows only one changed file), don't bend the plan around the
+  rubric. Tell the user which criterion blocks what, why, and the smallest revision that would
+  allow it. A change the user asked for is their go-ahead; otherwise the plan is pending, so ask
+  them to accept or decline it there. While rubric changes are listed, a reply approving the plan
+  accepts them: never run `confirm-plan` on a plan written for a rubric that doesn't exist yet.
+  - **Declined** (an explicit no to the change): treat it as **Changes**; the doer replans within
+    the current rubric.
+  - **Accepted:** `STAKES dismiss-pending --run <id>` if a reply is pending. Relay the doer's
+    proposed revision and the user's own words to the rubric author, then have the doer update the
+    plan to match. Run `STAKES present-rubric --run <id> --with-plan`. In one message show the old
+    and new rubric rows (in place of the full table), the updated plan, any blocking questions, and
+    the plan's commands with the returned `commands_note`, word for word. On the user's approval
+    run `approve-rubric` if `approval_needed` was true, then `confirm-plan`.
+
+  After plan approval the scripts refuse any change to the brief, rubric criteria or plan (check
+  commands stay editable only so preflight can fix a broken one). A criterion that blocks
+  legitimate work during implementation is handled as [reference/attempts.md](reference/attempts.md)
+  describes.
 - **Answer to a blocking question** (even inside an approval, such as "approved, but use X"): it
   changes the brief, so treat it as a change, not an approval. Relay it to the rubric author, who
   records the `Answer:`, and run `present-rubric` again. If the plan was already written, have the
@@ -164,7 +186,8 @@ and continue at `next`.
    --run <id>` and follow **Approvals**.
 4. **Plan.** Start a fresh `doer` on this session's model with the run ID, the models for its
    reviewers and "Write the plan." It returns when `paths.plan` is reviewed. Run `STAKES
-   present-plan --run <id>` and follow **Approvals**.
+   present-plan --run <id>` and follow **Approvals**. If its reply lists rubric changes needed, show
+   them with the plan and follow **A rubric change** under **Replies**.
 5. **Prepare.** After `confirm-plan`: `STAKES preflight-checks --run <id>`. It rehearses the
    rubric's checks at the original base; expected failures are fine. If a check itself is broken
    (missing command, bad argument, timeout), send the output to the rubric author to fix the
@@ -193,8 +216,11 @@ and continue at `next`.
 
 The user owns requirements, priorities and trade-offs. Their current direction and the approved
 rubric and plan take precedence over saved lessons, agent assumptions and recommendations from
-reviewers or the evaluator. Don't suppress findings, skip checks or rewrite a verdict. Once
-attempts start, the brief, rubric and plan are fixed; a changed requirement needs a new run.
+reviewers or the evaluator. Don't suppress findings, skip checks or rewrite a verdict. The user
+can revise the rubric and plan until they approve the plan (see **Replies**). After that the
+brief, rubric criteria and plan are fixed, and a changed requirement needs a new run. The scripts
+enforce this for everything except check commands and timeouts, which stay editable until the
+rubric is locked so that preflight can fix a broken one; fix only those preflight shows are broken.
 
 ## When something outside the work fails
 

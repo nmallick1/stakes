@@ -15,7 +15,7 @@ from pathlib import Path
 
 import proctree
 import state
-from brief import acceptance_ids, brief_path, check, digest, verify_plan
+from brief import acceptance_ids, brief_path, check, digest, presentable_plan_digest, verify_plan
 
 LEVELS = ("A", "B", "H", "M")
 GATE_LEVELS = ("A", "B")  # pass/fail completeness checks
@@ -198,12 +198,12 @@ def load(run_id: str) -> dict:
 def _approval_data(record: dict) -> tuple[str, str, bool]:
     """The brief's hash, the approval fingerprint, and whether the user must approve it.
 
-    Approval is skipped only when the rubric's general criteria are exactly the ones the user approved
-    before for this profile and work type; then the brief rides on the plan approval. A rubric
-    without general criteria always needs approval, so dropping them can't happen unseen.
+    The rubric can change only until the plan is approved. Approval is skipped only when the rubric's
+    general criteria are exactly the ones the user approved before for this profile and work type;
+    then the brief rides on the plan approval. A rubric without general criteria always needs
+    approval, so dropping them can't happen unseen.
     """
-    if record.get("attempt") or record.get("pending"):
-        raise ValueError("attempts have started; the rubric cannot change")
+    state.require_plan_open(record)
     if not record.get("profile") or not record.get("work_type"):
         raise ValueError("choose the professional and work type first")
     text = brief_path(record["id"]).read_text(encoding="utf-8")
@@ -225,40 +225,55 @@ def _reset_after_rubric(r: dict) -> None:
     r["commands_approved"] = False
 
 
-def present(run_id: str, session: str | None) -> dict:
-    """Show the rubric with its brief. Already-approved general criteria need no second approval."""
+def present(run_id: str, session: str | None, with_plan: bool = False) -> dict:
+    """Show the rubric with its brief. Already-approved general criteria need no second approval.
+
+    `with_plan` shows a revised rubric together with the plan written for it, so one reply approves
+    both: the plan is recorded as presented now, and approving the rubric leaves it awaiting confirm-plan.
+    """
     with state.run_operation(run_id):
         record = state.get_run(run_id)
         state.require_presentable(record, "rubric")
         brief_hash, value, needed = _approval_data(record)
+        plan = presentable_plan_digest(run_id) if with_plan else None
 
         def change(r: dict) -> None:
             _reset_after_rubric(r)
             r["rubric_approval_hash"] = None
             r["brief_hash"] = brief_hash
+            r["plan_shown_hash"] = None
             if needed:
                 state.wait_for_approval(r, "rubric", value)
+                r["plan_shown_hash"] = plan
             else:
                 r["rubric_presented_hash"] = None
                 r["rubric_approval_hash"] = value
                 if r.get("pending_approval") == "rubric":
                     r["pending_approval"] = None
                     r["status"], r["reason"] = "in_progress", ""
+                if plan:
+                    state.wait_for_approval(r, "plan", f"{plan}:{value}")
             state.remember_session(r, session)
         return {**state.update_run(run_id, change), "approval_needed": needed}
 
 
 def approve(run_id: str, session: str | None) -> dict:
-    """Record the user's approval of the presented rubric and brief."""
+    """Record the user's approval of the presented rubric and brief, and of a plan shown with them."""
     with state.run_operation(run_id):
         record = state.get_run(run_id)
         brief_hash, value, _ = _approval_data(record)
+        plan = record.get("plan_shown_hash")
+        if plan and presentable_plan_digest(run_id) != plan:
+            raise ValueError("the plan changed after it was presented; present the rubric and plan again")
 
         def change(r: dict) -> None:
             state.finish_approval(r, "rubric", value)
             _reset_after_rubric(r)
             r["brief_hash"] = brief_hash
             r["rubric_approval_hash"] = value
+            r["plan_shown_hash"] = None
+            if plan:
+                state.wait_for_approval(r, "plan", f"{plan}:{value}")
             state.remember_session(r, session)
         return state.update_run(run_id, change)
 

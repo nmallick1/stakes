@@ -215,6 +215,13 @@ def require_presentable(record: dict, stage: str) -> None:
         raise ValueError("resume the run before presenting this approval")
 
 
+def require_plan_open(record: dict) -> None:
+    """The rubric and plan can change only until the user approves the plan; then both are fixed."""
+    if record.get("plan_hash") or record.get("attempt") or record.get("pending"):
+        raise ValueError("the plan is approved, so the rubric and plan are fixed; a change needs another "
+                         "cycle: pause this run, then /stakes restart <id>")
+
+
 def wait_for_approval(record: dict, stage: str, fingerprint: str) -> None:
     record[f"{stage}_presented_hash"] = fingerprint
     record["pending_approval"] = stage

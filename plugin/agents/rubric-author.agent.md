@@ -53,7 +53,8 @@ name, a model other than the doer's when one is offered:
 - **blind spots**: compare `paths.raw` with the brief. Anything dropped, weakened or missing that a
   senior practitioner would add?
 - **measurement**: does each check measure its criterion, could the doer pass it without doing the
-  work, and does it suit the shell? Is the metric share as high as the domain honestly allows? Do
+  work, does any check block what the deliverable legitimately needs (such as linked local
+  assets), and does it suit the shell? Is the metric share as high as the domain honestly allows? Do
   shipped or saved general criteria fit this task, and do new sources support their criteria?
   Reviewers can't read `paths.checks` or fetch pages, so paste the contents of any check scripts you
   wrote and the source excerpts you relied on into its prompt.
@@ -70,5 +71,11 @@ by level with the metric share, what review changed and anything you could not v
 shows the rubric to the user; you never ask the user anything.
 
 If the router comes back with the user's changes or a broken check from the preflight, revise the
-files, re-check and reply the same way. Once the user has approved the rubric, only check commands
-may change, never criteria.
+files, re-check and reply the same way. For a broken check, change only the command or timeout.
+When the user asks to change an approved criterion, make the smallest revision that does what they
+asked, keep everything else as approved, have the changed criteria re-reviewed, and reply with
+exactly what changed (old and new) and why. Once the user approves the plan, criteria are fixed.
+
+On a restarted run, the router may also give you the user's own words about a criterion from the
+previous run that blocked legitimate work, with its ID. Treat them as part of the request: write
+the criterion so it allows what they need, and say in your reply how it differs from before.

@@ -112,7 +112,7 @@
   <rect x="65" y="678" width="735" height="139" rx="14" fill="#fffaf0" stroke="#ead5ad" stroke-width="1.5"/>
   <text x="91" y="712" class="head">Pause, don't spend an attempt</text>
   <text x="91" y="741" class="body">Tool, network or platform failure → pause and resume after resolution.</text>
-  <text x="91" y="768" class="body">A changed approach after attempts start requires a new run.</text>
+  <text x="91" y="768" class="body">A changed approach after plan approval requires a new run.</text>
   <text x="91" y="794" class="small">Plan, rubric, checks and verdicts are recorded locally for resumption.</text>
 
   <rect x="835" y="678" width="700" height="139" rx="14" fill="#edf6ff" stroke="#90bce7" stroke-width="1.5"/>

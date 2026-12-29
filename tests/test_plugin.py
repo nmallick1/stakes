@@ -486,6 +486,80 @@ class UserResponseTest(PluginTest):
         self.assertEqual(state.get_run(run_id)["reason"], state.WAITING_RUBRIC)
         self.assertEqual(rubric.approve(run_id, "s1")["brief_hash"], brief.digest(changed))
 
+    def test_rubric_can_be_revised_until_the_plan_is_approved_then_both_are_fixed(self):
+        run = self.prepared_run()
+        run_id = run["id"]
+        self.approve_rubric(run_id)
+        brief.plan_path(run_id).write_text(PLAN, encoding="utf-8")
+        brief.present_plan(run_id, None)
+        # the user's reply to the plan needs a general criterion the approved rubric doesn't allow
+        runs.dismiss_pending(run_id, None)
+        state.write_json(rubric.rubric_path(run_id), {"work_type": "code", "criteria": [
+            criterion("acs", ac=["AC-1", "AC-2"]), criterion("images")]})
+        revised_plan = PLAN + "\nLink the local images.\n"
+        brief.plan_path(run_id).write_text(revised_plan, encoding="utf-8")
+        code, out, err = self.cli("present-rubric", "--run", run_id, "--with-plan")
+        self.assertEqual(code, 0, err)
+        shown = json.loads(out)
+        self.assertTrue(shown["approval_needed"])
+        self.assertEqual(shown["commands_note"], brief.COMMAND_SCOPE_NOTE)
+        self.assertIn("rubric and plan, shown together", runs.next_step(state.get_run(run_id)))
+        brief.plan_path(run_id).write_text(revised_plan + "More.\n", encoding="utf-8")
+        self.assertIn("changed", runs.next_step(state.get_run(run_id)))
+        with self.assertRaisesRegex(ValueError, "plan changed after it was presented"):
+            rubric.approve(run_id, None)
+        brief.plan_path(run_id).write_text(revised_plan, encoding="utf-8")
+        self.assertEqual(rubric.approve(run_id, None)["reason"], state.WAITING_PLAN)
+        brief.confirm_plan(run_id, None)
+        self.assertIn("step 3", runs.next_step(state.get_run(run_id)))
+        for step in (rubric.present, rubric.approve, brief.present_plan, brief.confirm_plan):
+            with self.assertRaisesRegex(ValueError, "rubric and plan are fixed"):
+                step(run_id, None)
+        data = rubric.load(run_id)
+        data["criteria"][1]["weight"] = 3
+        state.write_json(rubric.rubric_path(run_id), data)
+        self.assertIn("/stakes restart", runs.next_step(state.get_run(run_id)))
+
+    def test_a_revised_task_criterion_and_its_plan_are_approved_by_one_reply(self):
+        run = self.prepared_run()
+        run_id = run["id"]
+        state.write_json(rubric.saved_path("code", "Software engineer"),
+                         {"criteria": rubric.general_criteria(rubric.load(run_id))})
+        self.approve_rubric(run_id)
+        brief.plan_path(run_id).write_text(PLAN, encoding="utf-8")
+        brief.present_plan(run_id, None)
+        runs.dismiss_pending(run_id, None)
+        state.write_json(rubric.rubric_path(run_id), {"work_type": "code", "criteria": [
+            criterion("acs", weight=2, ac=["AC-1", "AC-2"]), criterion("quality", "H")]})
+        with self.assertRaisesRegex(ValueError, "rubric approved before presenting the plan"):
+            brief.confirm_plan(run_id, None)
+        brief.plan_path(run_id).write_text(PLAN + "\nLink the local images.\n", encoding="utf-8")
+        shown = rubric.present(run_id, None, with_plan=True)
+        self.assertFalse(shown["approval_needed"])
+        self.assertEqual(shown["reason"], state.WAITING_PLAN)
+        self.assertTrue(brief.confirm_plan(run_id, None)["commands_approved"])
+
+    def test_restart_needs_the_plan_approved_and_the_run_paused_and_supersedes_it(self):
+        run = self.prepared_run()
+        run_id = run["id"]
+        with self.assertRaisesRegex(runs.StakesError, "change the rubric or plan in the run itself"):
+            runs.restart(run_id, None)
+        self.approve_rubric(run_id)
+        self.approve_plan(run_id)
+        with self.assertRaisesRegex(runs.StakesError, "finished run, or a paused run"):
+            runs.restart(run_id, None)
+        runs.question_path(run_id).write_text("A criterion blocks linking local images.", encoding="utf-8")
+        runs.present_question(run_id, "s1")
+        runs.pause(run_id, "a criterion blocks linking local images", "s1")
+        restarted = runs.restart(run_id, "s1")
+        self.assertEqual(restarted["restarted_from"], run_id)
+        old = state.get_run(run_id)
+        self.assertEqual((old["status"], old["pending_approval"]), ("superseded", None))
+        self.assertIn(restarted["id"], old["reason"])
+        self.assertEqual(self.prompt_hook({"session_id": "s1"}), "")
+        with self.assertRaisesRegex(runs.StakesError, "cannot resume"):
+            runs.resume(run_id, None)
+
     def test_paused_question_blocks_preflight_and_attempt_checks(self):
         run = self.ready_run([criterion("acs", ac=["AC-1", "AC-2"])])
         run_id = run["id"]
@@ -1107,9 +1181,9 @@ class AttemptLoopTest(PluginTest):
         path.write_text(PLAN, encoding="utf-8")
         scoring.attempt_done(run["id"], None, DOER_RECORD)
         path.write_text(PLAN + "\nChanged approach.", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "new run"):
+        with self.assertRaisesRegex(ValueError, "another cycle"):
             brief.present_plan(run["id"], None)
-        with self.assertRaisesRegex(ValueError, "new run"):
+        with self.assertRaisesRegex(ValueError, "another cycle"):
             brief.confirm_plan(run["id"], None)
         with self.assertRaisesRegex(ValueError, "plan"):
             scoring.run_checks(run["id"], None)
@@ -1146,7 +1220,7 @@ class AttemptLoopTest(PluginTest):
         scoring.attempt_done(run["id"], None, DOER_RECORD)
         path = brief.brief_path(run["id"])
         path.write_text(BRIEF.replace("A hello script.", "A goodbye script."), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "attempts have started"):
+        with self.assertRaisesRegex(ValueError, "rubric and plan are fixed"):
             rubric.present(run["id"], None)
         path.write_text(BRIEF, encoding="utf-8")
         with self.assertRaises(ValueError):

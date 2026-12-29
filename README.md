@@ -41,6 +41,11 @@ You approve at most twice, by replying in the chat:
    run, so you can approve in one read. Approving it also lets the work run further commands within
    its scope.
 
+If you ask for something the approved rubric blocks before you approve the plan, Stakes tells you
+which criterion is in the way and why, proposes the smallest change to it, and one reply approves
+the revised rubric and plan. Once you approve the plan, both are fixed; to change them, start
+another cycle with `/stakes restart`.
+
 Your session only routes the work. A rubric author, the doer, its reviewers and the evaluator each
 start fresh as subagents, so your earlier conversation doesn't steer them, and the independent
 roles use a different model family from the doer's when your CLI offers one. Stakes works in a

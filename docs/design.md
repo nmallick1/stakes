@@ -30,6 +30,17 @@ author can fix a check that fails its preflight rehearsal without asking again; 
 fingerprint covers everything. A question or a verification waiver pauses the run only when
 something truly needs the user.
 
+Approval of the rubric doesn't freeze it on its own. If the user asks for something a criterion
+blocks (a report that must link local images when a check allows changes to one file only), the
+router tells them which criterion blocks it, why, and the smallest revision; the rubric author
+makes it, the doer updates the plan, and `present-rubric --with-plan` records both as shown so one
+reply approves both. Plan approval is the cutoff: after `confirm-plan` the scripts refuse to
+present or approve the rubric or plan again, so nobody can loosen the criteria once work starts.
+Check commands and timeouts are the one exception: they stay editable until `lock-rubric` so that
+preflight can fix a broken one, and the router has only broken ones fixed. A criterion that blocks
+legitimate work during implementation is reported to the user, who either continues within it or
+pauses the run and starts another cycle with `/stakes restart`.
+
 **Attempts.** After plan approval the router rehearses the checks, locks the rubric (creating the
 worktree) and tells the doer to implement. Each attempt is snapshotted, checked, reviewed by coding
 specialists where relevant and judged by the evaluator, which also uses the result end to end
