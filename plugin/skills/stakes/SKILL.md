@@ -1,7 +1,7 @@
 ---
 name: stakes
-description: This skill should be used only when the user types /stakes (new work, or help, list, resume, restart, delete, feedback, memory) or replies in the same conversation to a pending Stakes approval or question. It hands the work to fresh subagents, a rubric author and a doer on a performance improvement plan, asks the user to approve how the work will be measured and the plan, and has an independent evaluator judge at most two attempts. It never pushes, merges or opens PRs.
-argument-hint: "<the work> | help | list | list all | resume <id> | restart <id> | delete <id> | feedback <id> <lesson> | memory"
+description: This skill should be used only when the user types /stakes (new work, or help, list, resume, restart, delete, feedback, memory), replies in the same conversation to a pending Stakes approval or question, or, in plain chat, gives feedback on a Stakes run that finished in this conversation. It hands the work to fresh subagents, a rubric author and a doer on a performance improvement plan, asks the user to approve how the work will be measured and the plan, and has an independent evaluator judge at most two attempts. It never pushes, merges or opens PRs.
+argument-hint: "<the work> | help | list | list all | resume <id> | restart <id> | delete <id> | feedback <id> <lesson> | memory | memory all"
 ---
 
 # stakes
@@ -48,14 +48,40 @@ by hand: the runner fingerprints and locks its state, so hand edits make it refu
 | `resume <id>` | `STAKES resume --run <id>` and continue at `next`. If a reply is pending, show the current artifact again and wait. |
 | `restart <id>` | `STAKES restart --run <id>`. A new run at the original base with the same professional, without the prior work. It works on a finished run, or a paused one whose plan was approved (pause it first); that one is marked superseded. Follow **The loop** from step 3. If the user restarted to change a criterion, give the rubric author their own words about it and the old run's criterion ID. |
 | `delete <id>` | `STAKES delete --run <id>`. Removes the run record, private files and clean worktree. Refuses in-progress runs and worktrees with uncommitted changes. The Git branch, attempt tags and learned memory stay. |
-| `feedback <id> <lesson>` | `STAKES memory-add --source human --scope project --run <id> --lesson "<lesson>"`. Confirm it was saved and takes precedence over evaluator lessons. |
+| `feedback <id> <lesson>` | Follow **Feedback** below. `<id>` may also be a lesson ID from `/stakes memory all`. |
 | `memory` | `STAKES memory-show` and show it. |
-| a reply about a pending approval or question | Follow **Replies**; no `/stakes` command is needed. A paused run continues only with `/stakes resume <id>`. |
+| `memory all` | `STAKES memory-show --all` and show it: every lesson for this repository and all work, with lesson IDs. A run's task and profession lessons show with `--run <id>`. |
+| a reply about a pending approval or question | Follow **Replies**; no `/stakes` command is needed. A paused run continues only with `/stakes resume <id>`. A reply to a lesson change you proposed follows **Feedback**. |
 | anything else | New work. Follow **The loop**. |
 
-Save the user's own words as human feedback, not your interpretation. Feedback applies to that
-run's repository; save it for every repository (`--scope general`, no `--run`) only when the user
-says so.
+## Feedback
+
+Feedback comes as `/stakes feedback <id> <lesson>` or in plain chat about a run that finished in
+this conversation; a Stakes note on the message names that run. Not every comment is a lesson:
+handle a request to change this run's work as that request, and treat it as feedback only if it
+would apply to future work too.
+
+Feedback is the user's own words, not your interpretation. A correction saved next to the lesson it
+corrects leaves both in memory, and later agents can't tell which one wins. So first run
+`STAKES memory-show --run <id> --all` (`STAKES memory-show --all` when `<id>` is a lesson ID, not a
+run) and decide on one action:
+
+- **It changes, withdraws or contradicts an existing lesson, from any source.** Edit that lesson in
+  place to the user's words: `STAKES memory-edit --run <id> --id <lesson id> --lesson "<new>"`
+  (omit `--run` when the user gave a lesson ID). Use `--remove` only for a lesson that no longer
+  applies at all. When the user rejects what a checks or evaluator lesson says, rewrite it as their
+  own lesson, such as "Don't …, because …", so a later run doesn't learn it again. If no lesson
+  clearly matches, or several might, ask which one instead of guessing. If the same lesson is saved
+  in more than one place, `memory-edit` says so; add `--scope` for the one the feedback is about.
+- **Nothing matches.** `STAKES memory-add --source human --scope project --run <id> --lesson "<lesson>"`.
+
+Propose that one action with its exact words: `New lesson: "<text>"`, or
+`Lesson <lesson id>: "<old>" → "<new>"` (or `→ removed`). Plain chat isn't a command, so wait for
+the user's yes before saving anything, and offer once; don't offer again after they decline. For
+`/stakes feedback`, a new lesson is saved straight away, and only a change to an existing lesson
+waits for a yes. Then confirm what changed, and that human feedback takes precedence over evaluator
+lessons. Feedback applies to that run's repository; save it for every repository
+(`--scope general`, no `--run`) only when the user says so.
 
 ## Help
 
@@ -71,8 +97,9 @@ Show this, filling in nothing:
 > - `/stakes resume <id>`: continue a paused run
 > - `/stakes restart <id>`: start the same task again from its original base
 > - `/stakes delete <id>`: remove a finished or paused run (keeps its branch)
-> - `/stakes feedback <id> <lesson>`: teach Stakes something for future runs
-> - `/stakes memory`: what Stakes has learned
+> - `/stakes feedback <id> <lesson>`: teach Stakes something for future runs, or correct a lesson it
+>   learned (by run ID, or by a lesson ID from `/stakes memory all`). Or just say it in the chat after a run.
+> - `/stakes memory` or `/stakes memory all`: what Stakes has learned, or every lesson with its ID
 > - `/stakes help`: this list
 >
 > To approve, just reply in the chat: "approved", "looks good, go", or the changes you want.
@@ -211,7 +238,17 @@ and continue at `next`.
    review as `--source evaluator`, without treating disputed claims as facts. Save decisions the
    user approved in the plan that will recur, such as a repository convention or a blog voice, as
    `--source human`, quoting the approved row. Use `--scope profile` or `--scope task` with `--run`
-   for lessons specific to the profession or task. Only you save memory.
+   for lessons specific to the profession or task. From the `Reusable facts` in the doer's journal,
+   save only confirmed ones: as `--source checks` when a passing check actually ran that command or
+   relied on that fact, or as `--source evaluator` when the verdict states it. The evaluator never
+   reads the journal, so its silence confirms nothing. A voice, audience or platform fact is saved
+   only as `--source human`, quoting the approved plan row it came from. Use the narrowest scope
+   that fits: `project` for a repository's build and test steps and for a blog's voice or audience,
+   such as writing as an individual or for a team; `profile` only for a convention that holds for
+   anyone in the profession, such as a platform's required front matter; `task` for a one-off. List
+   the facts you didn't save under **Suggested lessons** in `summary.md`, so the user can save them
+   with feedback. Don't save a lesson that repeats or contradicts a human one
+   (`STAKES memory-show --run <id> --all`). Only you save memory.
 
 ## Decision authority
 

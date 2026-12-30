@@ -33,6 +33,10 @@ From the repository you want Stakes to work in:
 /stakes help
 ```
 
+Feedback becomes a lesson for future runs. You can also just say it in the chat after a run, and
+Stakes offers to save it. If it corrects a lesson Stakes already learned, Stakes shows you the
+change and, once you confirm, edits or removes that lesson instead of adding a conflicting one.
+
 You approve at most twice, by replying in the chat:
 
 1. **The rubric**, which shows how the work will be measured. If you've approved the same general

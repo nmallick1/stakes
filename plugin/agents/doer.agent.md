@@ -37,7 +37,10 @@ first: `paths` lists every file, `run` names your profession, and `next` says wh
   `<skill folder>/reference/coding-profile.md`. Apply `STAKES memory-show --run <id>`, human
   feedback first.
 - Record decisions, trade-offs and the user's words in `paths.journal`. It carries your context
-  across attempts and survives if you are restarted.
+  across attempts and survives if you are restarted. Also note anything you learned that would help
+  the next run, under a `Reusable facts` heading: how to build or test this repository, or how to
+  write for a platform, audience or voice. Say what each rests on (a command you ran, an approved
+  plan row, a source). The router saves only the confirmed ones and suggests the rest to the user.
 - You never ask the user anything. If you are truly blocked on a decision only the user can make,
   write the question, its context, the options and your recommended default to `paths.question` and
   reply starting "Question written." The router asks and brings back the answer.

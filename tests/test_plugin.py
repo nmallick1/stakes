@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 import unittest.mock
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugin"
@@ -404,6 +405,60 @@ class UserResponseTest(PluginTest):
         self.assertIn(second["id"], result["additionalContext"])
         self.assertIn("Do not assume", result["additionalContext"])
         self.assertIn("normal reply, not a question tool", result["additionalContext"])
+
+    def test_prompt_hook_offers_to_save_plain_chat_feedback_on_a_recently_finished_run(self):
+        older, latest = self.prepared_run(), self.prepared_run()
+
+        def finish(run_id, status, days_ago, session="s1"):
+            data = state.read_json(state.registry_path(), {"runs": {}})
+            data["runs"][run_id].update(status=status, finished_session=session, finished_at=(
+                datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat(timespec="seconds"))
+            state.write_json(state.registry_path(), data)
+
+        def note(prompt="next time keep it shorter", session="s1"):
+            out = self.prompt_hook({"session_id": session, "prompt": prompt})
+            return json.loads(out)["additionalContext"] if out else ""
+
+        finish(older["id"], "fired", 2)
+        finish(latest["id"], "retained", 1)
+        message = note()
+        self.assertIn(f"Stakes run {latest['id']} finished", message)
+        self.assertIn("save only after the user agrees", message)
+        self.assertIn("not again after the user declines", message)
+        self.assertEqual(note(session="other"), "")
+        self.assertEqual(note("/stakes list"), "")
+
+        # opening an old run elsewhere doesn't make it "finished in this session"
+        finish(latest["id"], "retained", 1, session="elsewhere")
+        self.assertIn(older["id"], note())
+        finish(older["id"], "fired", 4)
+        self.assertEqual(note(), "")
+        runs.touch(older["id"], "s1")
+        self.assertEqual(note(), "")
+        finish(older["id"], "fired", -1)  # a clock that ran ahead
+        self.assertEqual(note(), "")
+
+        # an active run in the session silences the note; a pending approval takes priority
+        finish(latest["id"], "retained", 0)
+        active = self.prepared_run()
+        state.update_run(active["id"], lambda r: r.update(status="in_progress"))
+        self.assertEqual(note(), "")
+        state.update_run(active["id"], lambda r: r.update(status="retained"))
+        pending = self.prepared_run()
+        rubric.present(pending["id"], "s1")
+        message = note()
+        self.assertIn(pending["id"], message)
+        self.assertNotIn("finished in this session", message)
+
+    def test_an_old_run_paused_without_a_question_does_not_hide_a_later_finish(self):
+        paused, finished = self.prepared_run(), self.prepared_run()
+        data = state.read_json(state.registry_path(), {"runs": {}})
+        data["runs"][paused["id"]].update(status="paused", reason="user paused", updated="2026-01-01T00:00:00+00:00")
+        data["runs"][finished["id"]].update(status="retained", finished_session="s1",
+                                            finished_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        state.write_json(state.registry_path(), data)
+        message = json.loads(self.prompt_hook({"session_id": "s1", "prompt": "too formal"}))["additionalContext"]
+        self.assertIn(f"Stakes run {finished['id']} finished", message)
 
     def test_plan_requires_presentation_and_changed_plan_cannot_be_confirmed(self):
         run = self.prepared_run()
@@ -1204,7 +1259,10 @@ class AttemptLoopTest(PluginTest):
     def test_good_attempt_stops_early(self):
         run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
         self.assertEqual(self.attempt(run["id"], {})["decision"], "retained")
-        self.assertEqual(state.get_run(run["id"])["status"], "retained")
+        record = state.get_run(run["id"])
+        self.assertEqual(record["status"], "retained")
+        self.assertIsNotNone(record["finished_at"])
+        self.assertIn("finished_session", record)
 
     def test_packet_holds_only_the_evidence(self):
         run = self.ready_run([criterion("tests", weight=3), criterion("acs", ac=["AC-1", "AC-2"])])
@@ -1612,6 +1670,9 @@ class GuardTest(PluginTest):
         self.assertIsNone(self.decide(f"{cli} approve-rubric --run {run['id']}"))  # the router may
         self.assertIsNotNone(self.decide(f'{cli} memory-add --source human --scope project --run {run["id"]} '
                                          '--lesson "Voice: casual"', role="doer"))
+        self.assertIsNotNone(self.decide(f"{cli} memory-edit --id abc123 --remove", role="doer"))
+        self.assertIsNotNone(self.decide(f"{cli} memory-edit --id abc123 --remove", role="reviewer"))
+        self.assertIsNotNone(self.decide(f"{cli} memory-edit --id abc123 --remove", role="general-purpose"))
         self.assertIsNotNone(self.decide(role="doer", tool="task", agent_type="stakes:evaluator", prompt="judge"))
         self.assertIsNotNone(self.decide(role="doer", tool="agent", subagent_type="doer", prompt="part of it"))
         self.assertIsNotNone(self.decide(role="doer", tool="task", agent_type="stakes:rubric-author", prompt="x"))
@@ -1775,6 +1836,87 @@ class MemoryTest(PluginTest):
                                   "--run", run["id"], "--cwd", str(self.tmp))
         self.assertEqual(code, 0, err)
         self.assertIn("github-com-owner-repo.md", out)
+
+    def test_a_corrected_lesson_is_changed_or_removed_in_place(self):
+        repo = "github.com/owner/repo"
+        path = memory.file_for(repo)
+        memory.add("Use tabs in YAML", "evaluator", repo)
+        memory.add("Keep the public API stable", "human", repo)
+        memory.add("Keep docs short", "human", None)
+        shown = memory.show(repo, everything=True)
+        old_id = memory.lesson_id("Use tabs in YAML")
+        self.assertIn(f"[evaluator] Use tabs in YAML  (lesson {old_id})", shown)
+        self.assertNotIn("(lesson ", memory.show(repo))
+
+        code, out, err = self.cli("memory-edit", "--id", f" {old_id.upper()} ", "--lesson", "Use  two spaces in YAML")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["old"], "[evaluator] Use tabs in YAML")
+        self.assertEqual(sorted((s, t) for s, _, t in memory.lessons(path)),
+                         [("human", "Keep the public API stable"), ("human", "Use two spaces in YAML")])
+        self.assertTrue(path.read_text(encoding="utf-8").startswith(f"# Lessons: {repo}\n"))
+
+        # changing a lesson into one that already exists merges them
+        code, _, err = self.cli("memory-edit", "--id", memory.lesson_id("Use two spaces in YAML"),
+                                "--lesson", "keep the public API stable")
+        self.assertEqual(code, 0, err)
+        self.assertEqual([t for _, _, t in memory.lessons(path)], ["keep the public API stable"])
+
+        code, _, err = self.cli("memory-edit", "--id", memory.lesson_id("Keep docs short"), "--remove")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(memory.lessons(memory.file_for(None)), [])
+        index = (memory.root() / "index.md").read_text(encoding="utf-8")
+        self.assertNotIn("general.md", index)
+        self.assertIn("projects/github-com-owner-repo.md (1 lessons, 1 from you)", index)
+
+        code, _, err = self.cli("memory-edit", "--id", old_id, "--remove")
+        self.assertEqual(code, 1)
+        self.assertIn(f"no lesson has ID {old_id}", err)
+        code, _, err = self.cli("memory-edit", "--id", memory.lesson_id("keep the public API stable"),
+                                "--lesson", "   ")
+        self.assertEqual(code, 1)
+        self.assertIn("the lesson is empty", err)
+
+    def test_a_lesson_saved_in_several_places_is_edited_within_a_run_and_scope(self):
+        run = self.new_run()
+        lesson = "Prefer small commits"
+        lesson_id = memory.lesson_id(lesson)
+        memory.add(lesson, "human", run["repo"])
+        memory.add(lesson, "human", None)
+        memory.add(lesson, "evaluator", "github.com/someone/else")
+
+        code, _, err = self.cli("memory-edit", "--id", lesson_id, "--remove")
+        self.assertEqual(code, 1)
+        self.assertIn("more than one place", err)
+        code, _, err = self.cli("memory-edit", "--run", run["id"], "--id", lesson_id, "--remove")
+        self.assertEqual(code, 1)
+        self.assertIn("project (", err)
+        self.assertIn("general (", err)
+        self.assertNotIn("someone-else", err)
+
+        code, out, err = self.cli("memory-edit", "--run", run["id"], "--scope", "project", "--id", lesson_id,
+                                  "--lesson", "Prefer small, reviewable commits")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["scope"], "project")
+        self.assertEqual([t for _, _, t in memory.lessons(memory.file_for(run["repo"]))],
+                         ["Prefer small, reviewable commits"])
+        self.assertEqual([t for _, _, t in memory.lessons(memory.file_for(None))], [lesson])
+        self.assertEqual([t for _, _, t in memory.lessons(memory.file_for("github.com/someone/else"))], [lesson])
+
+        # task lessons are reachable through the run
+        task = memory.context_file("task", run)
+        memory.add("Answer in British English", "human", None, path=task)
+        self.assertIn("(scope task", memory.show(run["repo"], run, everything=True))
+        code, _, err = self.cli("memory-edit", "--run", run["id"], "--id",
+                                memory.lesson_id("Answer in British English"), "--remove")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(memory.lessons(task), [])
+
+    def test_show_lists_every_lesson_only_when_asked(self):
+        repo = "github.com/owner/repo"
+        for n in range(memory.INDEX_TOP + 2):
+            memory.add(f"Lesson number {n}", "evaluator", repo)
+        self.assertEqual(memory.show(repo).count("Lesson number"), memory.INDEX_TOP)
+        self.assertEqual(memory.show(repo, everything=True).count("Lesson number"), memory.INDEX_TOP + 2)
 
 
 if __name__ == "__main__":

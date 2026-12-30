@@ -24,6 +24,8 @@ judged.
   independent role, from the journal, and say plainly where an independent role shared the doer's
   family or exact model because nothing else was offered. List each tampering item with the
   evaluator's ruling and reason, and any confirmed gaming, plainly: the user decides what to trust.
+  End with **Suggested lessons**: reusable facts from the doer's journal that weren't confirmed and
+  so weren't saved, or `None`.
 - For a PR delivery (doer), `pr-description.md` for one PR or a separate numbered PR description for
   each. Each is ready to paste and explains its scope and purpose, acceptance criteria and
   verification, risks, rollback, dependencies, and what reviewers should look at closely.
@@ -48,10 +50,11 @@ the intended follow-up. Account for the project's merge method when describing l
 
 ## The router, after the doer's files and `summary.md`
 
-When the user gives feedback about this result in the conversation, save their own words as human
-feedback with `STAKES memory-add --source human --scope project --run <id> --lesson "<feedback>"`,
-including before a requested restart. Do not reinterpret it as evaluator fact or change the old
-verdict. Generalize beyond the repository only when the user explicitly requests that scope.
+When the user gives feedback about this result in the conversation, handle it as **Feedback** in
+SKILL.md: propose one exact action (a new lesson, or a change to the lesson it corrects) and save or
+change nothing until the user agrees, including before a requested restart. Do not reinterpret it as
+evaluator fact or change the old verdict. Generalize beyond the repository only when the user
+explicitly requests that scope.
 
 Then tell the user, briefly:
 
@@ -62,8 +65,9 @@ Then tell the user, briefly:
 3. how to look at it: `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> diff <base>`;
 4. that delivery is theirs: review and publish the planned units when they are happy;
 5. that they can add their own feedback with `/stakes feedback <id> <lesson>` (shown with this run's
-   actual ID). Their feedback takes precedence over evaluator lessons in future runs, without
-   changing this run's verdict;
+   actual ID), or just say it in this chat and you'll offer to save it, including any
+   **Suggested lessons** from the summary. Their feedback takes precedence over evaluator lessons in
+   future runs, without changing this run's verdict;
 6. `/stakes restart <id>` creates a new run at the old original base, without copying prior work;
    the earlier worktree and verdict remain available, and task feedback is loaded;
 7. that when they are done, `git worktree remove <worktree>` cleans up the worktree (the branch

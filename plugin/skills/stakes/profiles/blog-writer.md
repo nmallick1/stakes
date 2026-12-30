@@ -97,7 +97,7 @@ question with a `Default:`, and the user settles them when approving the rubric 
     same niche, and derive the same notes. Learn the style only; never reuse their sentences, ideas
     or examples.
   - Put the notes, with the posts they came from, in the plan's `## Decisions Made for You`; plan
-    approval accepts them. Saved voice notes from earlier runs (`STAKES memory-show`) come first.
+    approval accepts them. Saved voice notes from earlier runs (`STAKES memory-show --run <id>`) come first.
 - Write the hook first, then one section per beat of the story, then the visuals.
 - Run the skill's `scripts/blog_check.py` on the post as a lint, and reread every sentence it flags. Fix a
   real tell by rewriting the sentence, not by swapping in a synonym that keeps the pattern; a long

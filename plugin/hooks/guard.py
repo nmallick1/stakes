@@ -70,7 +70,7 @@ HIDDEN_FROM_DOER = ("skills/stakes/scripts", "hooks", "agents/evaluator.agent.md
 ROUTER_CLI = {"start", "resume", "restart", "pause", "delete", "present-rubric", "approve-rubric", "present-plan",
               "confirm-plan", "present-question", "resolve-question", "dismiss-pending", "preflight-checks",
               "lock-rubric", "save-rubric", "attempt-done", "run-checks", "attach-reviews", "score",
-              "present-waiver", "waive-verification", "profile-save", "memory-add"}
+              "present-waiver", "waive-verification", "profile-save", "memory-add", "memory-edit"}
 ROUTER_CALL = re.compile(r"stakes_run(?:\.py)?[\"')\s]*\s(?:--session[\s=]+\S+\s+)?([a-z][a-z-]*)", re.I)
 LAUNCH_TOOLS = {"task", "agent"}
 SEARCH_TOOLS = {"grep", "glob", "rg", "search"}

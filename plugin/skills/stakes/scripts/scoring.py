@@ -648,6 +648,8 @@ def score(run_id: str, session: str | None) -> dict:
                       "last_decision": decision})
             if decision != "continue":
                 r["status"] = decision
+                r["finished_at"] = state.now()
+                r["finished_session"] = session
             state.remember_session(r, session)
         state.update_run(run_id, change)
         return result

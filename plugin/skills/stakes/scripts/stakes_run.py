@@ -97,6 +97,15 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("memory-show")
     c.add_argument("--cwd", default=".")
     c.add_argument("--run")
+    c.add_argument("--all", action="store_true", help="every lesson, not just the top ones per scope")
+    c = sub.add_parser("memory-edit", help="change or remove one lesson in place, by the ID memory-show --all prints")
+    c.add_argument("--id", required=True)
+    c.add_argument("--run", help="look only in this run's memory (task, profile, project, general)")
+    c.add_argument("--scope", choices=("task", "profile", "project", "general"),
+                   help="which copy to change when the lesson is saved in more than one place")
+    g = c.add_mutually_exclusive_group(required=True)
+    g.add_argument("--lesson", help="the lesson's new words; it becomes human feedback")
+    g.add_argument("--remove", action="store_true")
     c = sub.add_parser("memory-add")
     c.add_argument("--lesson", required=True)
     c.add_argument("--source", required=True, choices=memory.SOURCES)
@@ -204,7 +213,13 @@ def _dispatch(args, session: str | None):
         return scoring.score(args.run, session)
     if cmd == "memory-show":
         record = state.get_run(args.run) if args.run else None
-        return memory.show(record["repo"] if record else _repo(args.cwd), record)
+        return memory.show(record["repo"] if record else _repo(args.cwd), record, everything=args.all)
+    if cmd == "memory-edit":
+        within = None
+        if args.run:
+            record = state.get_run(args.run)
+            within = memory.scopes(record["repo"], record)
+        return memory.edit(args.id, text=args.lesson, remove=args.remove, within=within, scope=args.scope)
     if cmd == "memory-add":
         repo = None
         path = None
